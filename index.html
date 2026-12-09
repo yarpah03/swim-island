@@ -4901,7 +4901,7 @@ if(d.lesson){
         const kid = (KINESCOPE[e.v] || "").trim();
         const player = kid
           ? `<div class="frame"><iframe
-                data-src="https://kinescope.io/embed/${encodeURIComponent(kid)}?autoplay=1&muted=1&loop=1&autopause=1&playsinline=1&title=0"
+                data-src="https://kinescope.io/embed/${encodeURIComponent(kid)}?autoplay=${L.right ? "0" : "1"}&muted=1&loop=1&autopause=1&playsinline=1&title=0"
                 allow="autoplay; fullscreen; picture-in-picture; encrypted-media;"
                 frameborder="0" allowfullscreen loading="lazy"></iframe></div>`
           : `<video muted loop playsinline preload="metadata" src="Баттерфляй с нуля — видео/${esc(e.v)}"></video>
@@ -4921,17 +4921,25 @@ if(d.lesson){
             Array.isArray(e.watch)
               ? e.watch.map(s=>`<u>${esc(s)}</u>`).join("")
               : esc(e.watch)}</span></div>` : ""}
-          <div class="hint"><i>&#10003;</i><span><b>Совет.</b> ${esc(e.hint)}</span></div>
-          <div class="vid">
-            ${player}
-            <div class="vid-cap">${L.cap ? "Неправильная техника" : "Упражнение " + e.n + " — показ"}</div>
-          </div>`;
+          <div class="hint"><i>&#10003;</i><span><b>Совет.</b> ${esc(e.hint)}</span></div>`;
         if(L.right){
-          h += `<div class="land-toggle" onclick="toggleLand(this)">
-            <span>Правильная техника</span><span class="land-arrow">&#8964;</span>
-          </div>
-          <div class="land-panel" data-v="${esc(L.right)}" data-cap="Правильная техника"></div>`;
+          const rightKid = (KINESCOPE[L.right] || "").trim();
+          h += `<div class="vid" data-technique="correct">
+            <div class="vid-cap">Правильная техника</div>
+            ${rightKid
+              ? `<div class="frame"><iframe
+                  data-src="https://kinescope.io/embed/${encodeURIComponent(rightKid)}?autoplay=1&muted=1&loop=1&autopause=1&playsinline=1&title=0"
+                  title="Правильная техника"
+                  allow="autoplay; fullscreen; picture-in-picture; encrypted-media;"
+                  frameborder="0" allowfullscreen loading="lazy"></iframe></div>`
+              : `<div class="vid-ph"><b>&#9654; Видео скоро появится</b>Ролик готовится к публикации</div>`}
+          </div>`;
         }
+        h += `<div class="vid" data-technique="${L.right ? "incorrect" : "exercise"}">
+          ${L.right ? '<div class="vid-cap">Неправильная техника — для сравнения</div>' : ""}
+          ${player}
+          ${L.right ? "" : `<div class="vid-cap">${L.cap ? "Неправильная техника" : "Упражнение " + e.n + " — показ"}</div>`}
+        </div>`;
         if(L.land !== false){
           h += `<div class="land-toggle" onclick="toggleLand(this)">
             <span>Отрабатываем на суше</span><span class="land-arrow">&#8964;</span>
