@@ -8,6 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 
 import { createPdfService } from './pdf.mjs';
+import { videoStore } from './review-video.mjs';
 import { relayApi } from './relay.mjs';
 
 const origin = new URL(process.env.SWIM_PUBLIC_ORIGIN ?? '');
@@ -25,6 +26,7 @@ async function transport() {
   return request => worker.fetch(request, env, ctx);
 }
 const api = await transport();
+const movies=process.env.SWIM_VIDEO_DIR?await videoStore(process.env.SWIM_VIDEO_DIR,api,origin):null;
 const pdfApi = createPdfService({ origin: origin.origin, api });
 const root = fileURLToPath(new URL('./public/', import.meta.url));
 const mime = {
@@ -97,6 +99,7 @@ async function route(request, response) {
   if (!request.url?.startsWith('/') || request.url.startsWith('//')) return httpResponse(response, 400);
   const url = new URL(request.url, origin);
   if (url.origin !== origin.origin) return httpResponse(response, 400);
+  if (movies && url.pathname.startsWith('/v1/review-video/')) return movies(request,response,url);
   if (url.pathname === '/health' || url.pathname.startsWith('/v1/')) {
     const headers = Object.fromEntries(Object.entries(request.headers).filter(([key]) =>
       ['authorization', 'content-type', 'content-length', 'cookie', 'origin'].includes(key)));

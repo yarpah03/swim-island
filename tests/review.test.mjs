@@ -93,7 +93,8 @@ test('two coaches race, release, private voice and video, immutable media and ex
     await assert.rejects(api(b,'release',{}),/taken/);
   }
   const r=await api(1,'thread');assert.equal(r.messages.length,2);
-  assert.equal(r.ticket.answered,time);time+=7*86400000;
+  assert.equal(r.ticket.answered,time);time+=30*86400000-1;
+  assert.equal((await api(b,'media',null,r.messages[0].media)).payload,clip.payload);time++;
   await assert.rejects(api(b,'media',null,r.messages[0].media),/video_expired/);
   assert.equal((await api(1,'thread')).messages[0].media,null);
 });

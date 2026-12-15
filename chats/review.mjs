@@ -1,5 +1,5 @@
 // The same service is bundled into Pages and the web portal.
-export function createReviewService({check, owner, input, ChatError, notify, canNotify=()=>false}) {
+export function createReviewService({check, owner, input, ChatError, notify, canNotify=()=>false, videoPublicKey='3df7813bd562d34f4aa8eadfa556fa4cf2c74d41096624482ad6d1d25379cfa6'}) {
   const initialized = new WeakMap();
   const day = 86400000, size = 384 * 1024, limit = 20 * 1024 * 1024;
   const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -40,7 +40,7 @@ export function createReviewService({check, owner, input, ChatError, notify, can
     }
     const query=new URL(request.url).searchParams;
     const op=query.get('op')||'list', id=query.get('id');
-    if(!['list','thread','part','upload','submit','message','claim','release','attach','media','notice'].includes(op)) fail('not_found',404);
+    if(!['list','thread','part','upload','submit','message','claim','release','attach','media','notice','begin-video','watch-video'].includes(op)) fail('not_found',404);
     if(request.method!==(['upload','submit','message','claim','release','attach','notice'].includes(op)?'POST':'GET')) fail('method_not_allowed',405);
     if(op!=='list' && !uuid.test(id)) fail('not_found',404);
     await schema(db);
@@ -121,6 +121,18 @@ export function createReviewService({check, owner, input, ChatError, notify, can
       if(!change.meta.changes)fail('taken',409);
       return {ok:true};
     }
+    if(op==='begin-video'||op==='watch-video'){
+      const key=query.get('key');
+      if(!uuid.test(key))fail('invalid_reply');
+      if(op==='begin-video'){
+        if(!trainer || !ticket.mine) fail('take_first',403);
+        if(await sql('SELECT 1 FROM vip_review_chat WHERE id=?',key).first()) fail('taken',409);
+        return {coach:uid};
+      }
+      const media=await sql('SELECT r.payload AS file,r.bytes,r.mime,r.expires FROM vip_review_replies r JOIN vip_review_chat c ON c.id=r.msg AND c.ticket=r.ticket AND c.coach=1 AND c.sender=r.coach WHERE r.ticket=? AND r.msg=? AND r.part=-1 AND r.expires>?',id,key,now).first();
+      if(!media)fail('video_expired',410);
+      return media;
+    }
     if(op==='attach'){
       if(!ticket.mine)fail('take_first',409);
       const {key,mime,payload,part}=await input(request,530000);
@@ -161,27 +173,38 @@ export function createReviewService({check, owner, input, ChatError, notify, can
     }
     if(op==='message'){
       const data=await input(request,20000), body=clean(data.text,4000);
-      const bytes=data.bytes||0;
-      if(!uuid.test(data.key)||(!body&&!bytes)||!Number.isSafeInteger(bytes)||bytes<0||bytes>limit||(bytes&&(!trainer||bytes<33)))fail('invalid_message');
+      const bytes=data.bytes||0, video=data.receipt;
+      if(!uuid.test(data.key)||(!body&&!bytes)||!Number.isSafeInteger(bytes)||bytes<0||bytes>(video?200*1024*1024:limit)||(bytes&&(!trainer||bytes<33)))fail('invalid_message');
       const key=data.key;
       if(await sql('SELECT 1 FROM vip_review_chat WHERE id=? AND sender=? AND ticket=?',key,uid,id).first())return {ok:true};
       if(trainer&&ticket.assigned&&!ticket.mine)fail('taken',409);
       if(bytes&&!ticket.mine)fail('take_first',409);
+      // A completed file has one private reference (part -1), never 200 MB of base64 in D1.
       const cmds=[];
+      if(video){
+        const {file,mime,at,signature}=video;
+        if(!trainer||!ticket.mine||bytes<33||!Number.isSafeInteger(at)||at>now+60000||now-at>3600000||
+          !['video/mp4','video/quicktime','video/webm'].includes(mime)||typeof file!=='string'||!/^[a-f0-9]{64}$/.test(file)||
+          typeof signature!=='string'||!/^[A-Za-z0-9+/]{86}==$/.test(signature))fail('invalid_reply');
+        const signed=JSON.stringify(['review-video-v1',id,key,uid,bytes,mime,file,at]);
+        const pk=await crypto.subtle.importKey('raw',Uint8Array.from(videoPublicKey.match(/../g),h=>parseInt(h,16)),{name:'Ed25519'},false,['verify']);
+        if(!await crypto.subtle.verify('Ed25519',pk,Uint8Array.from(atob(signature),c=>c.charCodeAt(0)),new TextEncoder().encode(signed)))fail('invalid_reply');
+        cmds.push(sql('INSERT OR IGNORE INTO vip_review_replies(ticket,msg,coach,part,payload,bytes,mime,expires) SELECT ?,?,?,-1,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM vip_review_replies WHERE msg=?) AND NOT EXISTS(SELECT 1 FROM vip_review_chat WHERE id=?) AND EXISTS(SELECT 1 FROM vip_review_assign WHERE ticket=? AND coach=?)',id,key,uid,file,bytes,mime,now+3600000,key,key,id,uid));
+      }
       // A legacy text reply claims the ticket in the same transaction. An explicit claim is required for media.
       if(trainer&&!ticket.assigned)cmds.push(sql('INSERT OR IGNORE INTO vip_review_assign(ticket,coach,name,taken) VALUES(?,?,?,?)',id,uid,coachName,now));
-      const total=Math.ceil(bytes/size);
+      const total=video?1:Math.ceil(bytes/size);
       const insertAt=cmds.length;
       cmds.push(sql(`INSERT OR IGNORE INTO vip_review_chat(id,ticket,sender,coach,name,body,sent)
         SELECT ?,?,?,?,?,?,? WHERE (?=0 OR EXISTS(SELECT 1 FROM vip_review_assign WHERE ticket=? AND coach=?))
         AND ((?=0 AND NOT EXISTS(SELECT 1 FROM vip_review_replies WHERE msg=?)) OR
         (? > 0 AND EXISTS(SELECT 1 FROM vip_review_replies WHERE ticket=? AND msg=? AND coach=? AND expires>? GROUP BY msg
-        HAVING count(*)=? AND min(part)=0 AND max(part)=? AND sum(bytes)=? AND min(mime)=max(mime) AND sum(CASE WHEN part<>? AND bytes<>? THEN 1 ELSE 0 END)=0)))`,
-        key,id,uid,+trainer,coachName,body,now,+trainer,id,uid,bytes,key,bytes,id,key,uid,now,total,total-1,bytes,total-1,size));
+        HAVING count(*)=? AND min(part)=? AND max(part)=? AND sum(bytes)=? AND min(mime)=max(mime) AND sum(CASE WHEN part<>? AND bytes<>? THEN 1 ELSE 0 END)=0)))`,
+        key,id,uid,+trainer,coachName,body,now,+trainer,id,uid,bytes,key,bytes,id,key,uid,now,total,video?-1:0,video?-1:total-1,bytes,video?-1:total-1,size));
       if(trainer){
         const saved='EXISTS(SELECT 1 FROM vip_review_chat WHERE id=? AND sender=? AND ticket=? AND coach=1)';
         cmds.push(sql('UPDATE vip_reviews SET answered=? WHERE id=? AND answered IS NULL AND '+saved,now,id,key,uid,id));
-        if(bytes)cmds.push(sql('UPDATE vip_review_replies SET expires=? WHERE msg=? AND ticket=? AND coach=? AND '+saved,now+7*day,key,id,uid,key,uid,id));
+        if(bytes)cmds.push(sql('UPDATE vip_review_replies SET expires=? WHERE msg=? AND ticket=? AND coach=? AND '+saved,now+30*day,key,id,uid,key,uid,id));
       }
       const result=await db.batch(cmds);
       if(!result[insertAt].meta.changes){
@@ -194,7 +217,7 @@ export function createReviewService({check, owner, input, ChatError, notify, can
       }
       return {ok:true};
     }
-    const {results}=await sql(`SELECT c.name,c.coach,c.body,c.sent,r.msg AS media,min(r.mime) AS mime,count(r.part) AS parts
+    const {results}=await sql(`SELECT c.name,c.coach,c.body,c.sent,r.msg AS media,min(r.mime) AS mime,count(r.part) AS parts,min(r.part) AS firstPart,max(r.expires) AS expires,sum(r.bytes) AS bytes
       FROM vip_review_chat c LEFT JOIN vip_review_replies r ON r.msg=c.id AND r.ticket=c.ticket AND r.coach=c.sender AND c.coach=1 AND r.expires>?
       WHERE c.ticket=? GROUP BY c.id ORDER BY c.sent,c.rowid`,now,id).all();
     let notice;

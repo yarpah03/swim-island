@@ -5,7 +5,8 @@
   const errors = {
     taken:'Заявку уже взял другой тренер или по ней уже ответили. Обновите список.',
     take_first:'Сначала возьмите заявку в работу.',
-    invalid_reply:'Выберите аудио до 8 МБ (M4A, MP3, OGG, WAV, WebM) или видео до 20 МБ (MP4, MOV, WebM).',
+    session_expired:'Срок загрузки истёк. Нажмите «Отправить» ещё раз.',
+    invalid_reply:'Выберите аудио до 8 МБ (M4A, MP3, OGG, WAV, WebM) или видео до 200 МБ (MP4, MOV, WebM).',
     telegram_auth_required:'Откройте приложение из VIP-канала в Telegram, чтобы мы могли проверить подписку.',
     web_auth_required:'Войдите в личный кабинет ещё раз.',
     paid_only:'Разбор открывается после первой оплаты VIP и доступен, пока действует подписка.',
@@ -79,7 +80,7 @@
         styles.map(s=>'<label class="review-style-option"><input type="radio" name="style" required value="'+s+'"><span>'+s+'</span></label>').join('')+
         '</div><div class="review-step-label"><span>2</span><h2>Добавьте видео</h2></div><label class="review-upload"><strong>Одно видео до 20 МБ</strong><span>MP4, MOV или WebM</span><span class="btn secondary">Выбрать файл</span><input type="file" name="video" accept="video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm"></label><div id="preview"></div>'+
         '<div class="review-step-label"><span>3</span><h2>Вопрос тренеру (по желанию)</h2></div><textarea class="review-textarea" name="question" maxlength="1000" rows="3" aria-label="Вопрос тренеру" placeholder="Например, почему я теряю скорость после вдоха?"></textarea>'+
-        '<p class="muted">В течение 7 дней видео сможете посмотреть только вы и тренеры клуба. Голосовые и видеоответы тоже доступны 7 дней. Текст переписки сохранится. Загружайте только те записи, которыми вы вправе делиться.</p><p role="status"></p><button class="btn review-full-btn">Отправить на разбор</button></div></form>');
+        '<p class="muted">В течение 7 дней видео сможете посмотреть только вы и тренеры клуба. Ответы тренера в аудио и видео доступны 30 дней. Видеоразбор можно скачать. Текст переписки сохранится. Загружайте только те записи, которыми вы вправе делиться.</p><p role="status"></p><button class="btn review-full-btn">Отправить на разбор</button></div></form>');
       const f=$('form.review-form'), file=f.elements.video, button=f.querySelector('button'), msg=f.querySelector('[role=status]');
       let id;
       let mime,ready=false;
@@ -124,8 +125,8 @@
       paint(heading(t.style,trainer?t.author:'Личный разбор')+
         '<div class="review-chat-layout"><aside class="review-chat-sidebar"><div class="panel review-chat-video"><div id="clip">'+(Date.now()<data.videoUntil?'<button type="button" class="btn secondary">Посмотреть видео</button><p class="muted">Видео доступно до '+when(data.videoUntil)+'</p>':errors.video_expired)+'</div><p id="deadline">'+status(t)+'</p><div id="assignment"></div></div></aside>'+
         '<div class="panel review-chat-panel"><div class="review-chat-panel-head"><strong>Чат по разбору техники</strong></div><div class="vip-messages" role="log"></div>'+
-        '<form class="vip-compose"><textarea maxlength="4000" class="review-textarea" rows="3" aria-label="Сообщение" placeholder="'+(trainer?'Напишите рекомендации пловцу':'Напишите тренеру')+'"></textarea>'+
-        (trainer?'<div class="review-tools"><button type="button" class="btn secondary" id="record">Записать голосовое</button><button type="button" class="btn secondary" id="pick">Прикрепить файл</button><input id="attachment" type="file" hidden accept="audio/mp4,audio/webm,audio/ogg,audio/mpeg,audio/wav,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm,.m4a,.mp3,.ogg,.wav"></div><small>Видео до 20 МБ или аудио до 8 МБ. Запись с микрофона до 5 минут. Файл доступен 7 дней.</small><div id="attachment-preview"></div>':'')+
+        '<form class="vip-compose"><textarea maxlength="4000" class="review-textarea" rows="3" aria-label="Сообщение" placeholder="'+(trainer?'Комментарий к видео или текстовый ответ':'Напишите тренеру')+'"></textarea>'+
+        (trainer?'<div class="review-tools"><button type="button" class="btn secondary" id="record">Записать голосовое</button><button type="button" class="btn secondary" id="pick">Прикрепить видео или аудио</button><input id="attachment" type="file" hidden accept="audio/mp4,audio/webm,audio/ogg,audio/mpeg,audio/wav,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm,.m4a,.mp3,.ogg,.wav"></div><small>Можно отправить только видео, без текста. Видео до 200 МБ, аудио до 8 МБ. Запись с микрофона до 5 минут. Файл доступен 30 дней.</small><div id="attachment-preview"></div>':'')+
         '<button class="btn" type="submit">Отправить</button></form><p id="review-status" role="status"></p></div></div>');
       if(!trainer && typeof data.notice==='boolean'){
         const panel=document.createElement('section');
@@ -215,6 +216,129 @@
         };
         controls();
       }
+      const vault='https://vip.swimisland.ru/v1/review-video/';
+      async function postVideo(action,params,chunk,token){
+        const headers={};
+        if(token)headers.Authorization='Bearer '+token;
+        else if(!web){
+          const init=window.Telegram?.WebApp?.initData;
+          if(!init)throw Error('telegram_auth_required');
+          headers.Authorization='tma '+init;
+        }
+        let failure;
+        for(let i=0;i<3;i++){
+          if(!active())throw Error('cancelled');
+          try{
+            const r=await fetch(vault+action+'?'+new URLSearchParams(params),{
+              method:'POST',headers,body:chunk,cache:'no-store',signal:ctrl.signal,redirect:'error',
+              credentials:web?'same-origin':'omit',referrerPolicy:'strict-origin'
+            });
+            const json=await r.json();
+            if(r.ok)return json;
+            failure=Error(json.error);
+            if(r.status<500&&json.error!=='busy'||r.status===507)break;
+          }catch(e){failure=e;}
+          if(i<2)await new Promise(r=>setTimeout(r,500*(i+1)));
+        }
+        throw failure;
+      }
+      async function uploadVideo(media,messageId){
+        msg.textContent='Готовим загрузку видео…';
+        const start=await postVideo('start',{key:messageId,id:sub,mime:media.mime,bytes:media.blob.size});
+        if(start.receipt)return start.receipt;
+        const done=new Set(start.parts),step=start.chunk,total=Math.ceil(media.blob.size/step);
+        let cursor=0,receipt,failure;
+        async function send(){
+          while(cursor<total&&!failure&&active()){
+            const n=cursor++;
+            if(done.has(n))continue;
+            try{
+              const response=await postVideo('part',{n},media.blob.slice(n*step,(n+1)*step),start.token);
+              if(response.receipt)receipt=response.receipt;
+              done.add(n);
+              msg.textContent='Загружаем видео · '+Math.floor(100*done.size/total)+' %';
+            }catch(e){failure=e;}
+          }
+        }
+        await Promise.all(Array.from({length:4},()=>send()));
+        if(failure||!receipt)throw failure||Error('incomplete');
+        msg.textContent='Отправляем разбор…';
+        return receipt;
+      }
+      function movie(holder,item){
+        holder.className='review-film';
+        holder.innerHTML='<div class="film-stage"><video playsinline preload="metadata" aria-label="Видеоразбор тренера"></video><button type="button" class="film-play" aria-label="Смотреть видеоответ">▶</button></div><div class="film-meta"></div><a class="btn secondary film-save">Скачать разбор</a><div class="film-info" role="status"></div>';
+        const player=holder.querySelector('video'), play=holder.querySelector('button'), link=holder.querySelector('a');
+        const info=holder.querySelector('.film-info'), meta=holder.querySelector('.film-meta');
+        let until=0,loading=false,savedURL='',timerId,attempted=false;
+        const filename='Swim-Island-review.'+({'video/mp4':'mp4','video/quicktime':'mov','video/webm':'webm'}[item.mime]||'mp4');
+        const details=()=>{meta.textContent=(Number.isFinite(player.duration)?Math.floor(player.duration/60)+':'+String(Math.floor(player.duration%60)).padStart(2,'0')+' · ':'')+(item.bytes?Math.max(.1,item.bytes/1048576).toLocaleString('ru-RU',{maximumFractionDigits:1})+' МБ · ':'')+(item.expires?'Доступно до '+when(item.expires):'Видеоответ');};
+        details();
+        function expire(){
+          clearTimeout(timerId);player.pause();player.removeAttribute('src');player.load();
+          holder.textContent='Срок доступа к видео истёк.';
+        }
+        async function load(){
+          if(loading||!active())return;
+          if(item.expires<=Date.now())return expire();
+          loading=true;info.textContent='Открываем видео…';play.disabled=true;
+          try{
+            const position=player.currentTime||0;
+            let source;
+            if(item.firstPart===-1){
+              const data=await postVideo('access',{id:sub,key:item.media});
+              source=vault+'watch?token='+data.token;
+              savedURL=vault+'download?token='+data.token;
+              until=data.until;
+            }else{
+              const chunks=[];
+              for(let i=0;i<item.parts;i++){
+                const data=await api('media',sub,undefined,i,item.media);
+                chunks.push(Uint8Array.from(atob(data.payload),c=>c.charCodeAt(0)));
+              }
+              source=savedURL=blobUrl(new Blob(chunks,{type:item.mime}));until=item.expires||Infinity;
+            }
+            if(!active())return;
+            player.src=source+'#t='+Math.max(.05,position);
+            link.href=savedURL;link.download=filename;link.rel='noreferrer';link.referrerPolicy='no-referrer';
+            info.textContent='';
+          }catch(e){info.textContent=errorText(e)+' Нажмите ▶, чтобы повторить.';until=0;}
+          finally{loading=false;play.disabled=false;}
+        }
+        player.onloadedmetadata=()=>{details();player.classList.toggle('portrait',player.videoHeight>player.videoWidth);};
+        player.onloadeddata=()=>{if(player.paused&&player.currentTime<.04&&player.duration>.1)player.currentTime=.05;};
+        player.onplay=()=>{player.controls=true;play.hidden=true;info.textContent='';};
+        player.onpause=()=>{play.hidden=false;};
+        player.onerror=()=>{
+          if(!active()||!holder.isConnected)return;
+          if(until<Date.now()&&!attempted){attempted=true;load();return;}
+          info.textContent='Если видео не открывается, скачайте разбор на устройство.';
+        };
+        play.onclick=async()=>{
+          if(until<Date.now()+5000)await load();
+          if(!active()||!until)return;
+          try{await player.play();}catch{info.textContent='Нажмите кнопку воспроизведения в плеере или скачайте видео.';}
+        };
+        link.onclick=async e=>{
+          if(loading||Date.now()+10000>=until){
+            e.preventDefault();await load();if(until>Date.now())info.textContent='Нажмите «Скачать разбор» ещё раз.';return;
+          }
+          const tg=window.Telegram?.WebApp;
+          if(!web&&savedURL.startsWith('https:')&&typeof tg?.downloadFile==='function'&&tg.isVersionAtLeast?.('8.0')){
+            try{tg.downloadFile({url:savedURL,file_name:filename});e.preventDefault();}catch{}
+          }else if(!web&&savedURL.startsWith('https:')&&tg?.openLink){
+            try{tg.openLink(savedURL);e.preventDefault();}catch{}
+          }
+        };
+        const check=()=>{
+          if(!active())return;
+          if(item.expires<=Date.now())return expire();
+          if(!document.hidden&&until&&until<Date.now()+60000&&player.paused)load();
+          timerId=setTimeout(check,Math.min(60000,Math.max(1000,(item.expires||Infinity)-Date.now())));
+        };
+        ctrl.signal.addEventListener('abort',()=>{clearTimeout(timerId);player.pause();player.removeAttribute('src');player.load();},{once:true});
+        load();check();
+      }
       function playButton(play,container,item){
         play.onclick=async()=>{
           play.disabled=true;
@@ -244,7 +368,10 @@
           const bubble=document.createElement('div');
           bubble.className='vip-bubble'+(!!m.coach===trainer?' mine':'');
           bubble.innerHTML='<strong>'+esc(m.name)+(m.coach?' · тренер':'')+'</strong><p>'+esc(m.body||(!m.media?'Срок доступа к файлу истёк.':''))+'</p><small>'+when(m.sent)+'</small>';
-          if(m.media){
+          if(m.media&&m.mime?.startsWith('video/')){
+            const holder=document.createElement('div');
+            bubble.append(holder);movie(holder,m);
+          }else if(m.media){
             const holder=document.createElement('div'),play=document.createElement('button');
             play.type='button';play.className='btn secondary';
             play.textContent=m.mime.startsWith('audio/')?'Прослушать ответ':'Смотреть видеоответ';
@@ -268,7 +395,7 @@
         const ext=blob.name?.split('.').pop()?.toLowerCase();
         const mime=({'audio/x-m4a':'audio/mp4','audio/x-wav':'audio/wav','audio/mp3':'audio/mpeg'})[blob.type]||blob.type.split(';')[0]||({mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav'})[ext];
         const sound=mime?.startsWith('audio/');
-        if(!['audio/mp4','audio/ogg','audio/mpeg','audio/wav','audio/webm','video/quicktime','video/mp4','video/webm'].includes(mime)||blob.size<33||blob.size>(sound?8:20)*1048576){msg.textContent=errors.invalid_reply;return;}
+        if(!['audio/mp4','audio/ogg','audio/mpeg','audio/wav','audio/webm','video/quicktime','video/mp4','video/webm'].includes(mime)||blob.size<33||blob.size>(sound?8:200)*1048576){msg.textContent=errors.invalid_reply;return;}
         pending={blob,mime,url:blobUrl(blob)};
         preview.innerHTML=(sound?'<audio controls src="'+pending.url+'"></audio>':screen(pending.url))+'<button type="button" id="remove-file" class="btn secondary">Убрать файл</button>';
         $('#remove-file').onclick=()=>{clearAttachment();msg.textContent='';};
@@ -300,12 +427,15 @@
       }
       update(data);
       timer=setInterval(()=>{if(!document.hidden&&!busy)refresh();},20000);
-      input.oninput=()=>{key=crypto.randomUUID();};
+      input.oninput=()=>{if(!pending)key=crypto.randomUUID();};
       f.onsubmit=async e=>{
         e.preventDefault();if(f.hidden||busy||recorder?.state==='recording'||(!input.value.trim()&&!pending))return;
         busy=true;controls();const media=pending;
         try{
-          if(media){
+          let receipt;
+          if(media?.mime.startsWith('video/')){
+            receipt=await uploadVideo(media,key);
+          }else if(media){
             const step=384*1024;
             for(let i=0;i<media.blob.size;i+=step){
               msg.textContent='Загрузка · '+Math.floor(100*i/media.blob.size)+' %';
@@ -314,7 +444,7 @@
               await api('attach',sub,{key,mime:media.mime,part:i/step,payload:btoa(raw)});
             }
           }
-          await api('message',sub,{text:input.value,key,bytes:media?.blob.size||0});
+          await api('message',sub,{text:input.value,key,bytes:media?.blob.size||0,receipt});
           clearAttachment();input.value='';msg.textContent='';
           await refresh();
         }catch(e){msg.textContent=errorText(e);if(['taken','take_first'].includes(e.message))await refresh();}

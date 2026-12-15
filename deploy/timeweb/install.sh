@@ -55,6 +55,9 @@ Group=swimvip
 WorkingDirectory=$release
 Environment=SWIM_PUBLIC_ORIGIN=https://$domain
 Environment=SWIM_UPSTREAM_ORIGIN=https://swim-island-chats.pages.dev
+StateDirectory=swim-island-video
+StateDirectoryMode=0700
+Environment=SWIM_VIDEO_DIR=/var/lib/swim-island-video
 Environment=PORT=$port
 Environment=NODE_OPTIONS=--dns-result-order=ipv4first
 ExecStart=/usr/bin/node $release/server.mjs
