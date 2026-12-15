@@ -1054,3 +1054,21 @@ body[data-season="newyear"] #preview-toast {background:var(--surf);border-color:
 .review-mode .vip-bubble:has(audio),.review-mode .vip-bubble:has(video){width:95%}
 .review-mode .vip-bubble .btn{margin-top:10px}
 .review-mode :is(.vip-bubble,.review-chat-panel,.vip-compose,.vip-messages,.review-tools,#attachment-preview){min-width:0}
+.review-mode .vip-bubble:has(.review-film){width:100%;max-width:100%;padding:12px}
+.review-mode .vip-bubble:has(.review-film) p:empty{display:none}
+.review-film{margin-top:10px}
+.review-mode .film-stage{position:relative;background:#061619;border-radius:14px;overflow:hidden;isolation:isolate}
+.review-mode .vip-bubble .film-stage video{width:100%;height:auto;min-height:130px;max-height:34vh;aspect-ratio:16/9;object-fit:contain;display:block;background:#061619}
+.review-mode .film-stage .film-play{display:flex;align-items:center;justify-content:center;position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);width:54px;height:54px;padding:0 0 0 3px;border-radius:50%;background:#a2e8d5;color:#09241e;border:2px solid #defbf5;box-shadow:0 2px 12px #0006;font-size:21px;cursor:pointer}
+.review-mode .film-stage .film-play[hidden]{display:none}
+.review-mode .film-meta,.review-mode .film-info{color:#c6ddd9;font-size:13px;line-height:1.45;margin-top:8px}
+.review-mode .film-info:empty{display:none}
+.review-mode .vip-bubble a.film-save{display:flex;align-items:center;justify-content:center;width:100%;box-sizing:border-box;gap:8px;text-decoration:none;background:#d2f3e7;color:#10352e;border:0;border-radius:13px;font-weight:700}
+.review-mode .film-save::before{content:'↓';font-size:18px}
+.review-mode .film-save:not([href]){opacity:.55}
+.review-mode .vip-messages:has(.review-film){grid-template-columns:minmax(0,1fr);max-height:68vh}
+.review-mode .vip-bubble:has(.review-film) small{display:block;font-size:12px;line-height:1.55}
+.review-mode .vip-bubble:has(.review-film)>strong{display:block;line-height:1.45}
+.review-mode .film-stage video:fullscreen{height:100%;max-height:none;object-fit:contain}
+.review-mode .film-stage:has(.portrait) video.portrait{aspect-ratio:9/14}
+

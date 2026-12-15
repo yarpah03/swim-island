@@ -44,7 +44,7 @@ copyAssets(source, library, name => assets.has(extname(name)) &&
 for (const folder of ['chats', 'game', 'workout-print']) {
   copyAssets(join(source, folder), join(library, folder), name => assets.has(extname(name)) && (folder !== 'workout-print' || name === 'card.js'));
 }
-for (const file of ['server.mjs', 'database.mjs', 'relay.mjs', 'pdf.mjs', 'pdf-template.mjs', 'programs.mjs']) copyFileSync(join(here, file), join(bundle, file));
+for (const file of ['server.mjs', 'review-video.mjs', 'database.mjs', 'relay.mjs', 'pdf.mjs', 'pdf-template.mjs', 'programs.mjs']) copyFileSync(join(here, file), join(bundle, file));
 copyFileSync(join(source, 'chats/schema.sql'), join(bundle, 'schema.sql'));
 mkdirSync(join(bundle, 'pdf'));
 for (const file of ['LiberationSans-Regular.ttf', 'LiberationSans-Bold.ttf', 'JSPDF-LICENSE.txt', 'LIBERATION-LICENSE.txt']) {

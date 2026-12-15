@@ -127,7 +127,8 @@ export function relayApi(source, origin) {
   return async request => {
     const { pathname, search } = new URL(request.url);
     const health = pathname === '/health';
-    const telegramPdf = pathname === '/v1/chats/pdf-access';
+    const mediaGrant=pathname==='/v1/chats/review' && ['begin-video','watch-video'].includes(new URL(request.url).searchParams.get('op'));
+    const telegramPdf = pathname === '/v1/chats/pdf-access' || mediaGrant;
     if (!health && !telegramPdf && !/^\/v1\/(?:client|partner)\//.test(pathname)) {
       return jsonError('not_found', 404);
     }

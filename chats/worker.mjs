@@ -1366,7 +1366,7 @@ async function reviewAlert(env, recipient, sender, fresh, detail) {
       if(recipient!==id)continue;
       const pref=await db.prepare(`SELECT COALESCE((SELECT enabled FROM vip_review_notice WHERE ticket=r.id),
         (SELECT notify_personal FROM chat_preferences WHERE telegram_id=r.member),0) AS enabled,
-        (SELECT mime FROM vip_review_replies WHERE ticket=r.id AND msg=? AND part=0 LIMIT 1) AS mime
+        (SELECT mime FROM vip_review_replies WHERE ticket=r.id AND msg=? AND part IN (-1,0) LIMIT 1) AS mime
         FROM vip_reviews r WHERE r.id=? AND r.member=?`).bind(detail.key,detail.id,id).first();
       if(!pref?.enabled)continue;
       const coach=detail.coach.replace(/[\r\n\t]+/g,' ').trim().slice(0,72);
@@ -1438,7 +1438,7 @@ export default {
           db.prepare('SELECT paid_until_ms FROM chat_pdf_access LIMIT 0'),
           db.prepare('SELECT telegram_id FROM chat_tribute_accounts LIMIT 0'),
         ]);
-        return reply({ ok: true, techniqueReview: 1, reviewTools: 3, membershipConfigured: Boolean(env.VIP_CHANNEL_ID && env.VIP_BOT_TOKEN), notificationsConfigured: canNotify(env), webConfigured: true, partnersConfigured: true, emailConfigured: webMailReady(env), pdfPaymentConfigured: Boolean(tributeConfiguration(env)), tributeWebConfigured: Boolean(env.TRIBUTE_WEB_BRIDGE_SECRET && tributeConfiguration(env)) });
+        return reply({ ok: true, techniqueReview: 1, reviewTools: 4, videoReplyMB: 200, replyDays: 30, membershipConfigured: Boolean(env.VIP_CHANNEL_ID && env.VIP_BOT_TOKEN), notificationsConfigured: canNotify(env), webConfigured: true, partnersConfigured: true, emailConfigured: webMailReady(env), pdfPaymentConfigured: Boolean(tributeConfiguration(env)), tributeWebConfigured: Boolean(env.TRIBUTE_WEB_BRIDGE_SECRET && tributeConfiguration(env)) });
       }
       const now = Date.now();
       const player = await authenticate(request, now);
