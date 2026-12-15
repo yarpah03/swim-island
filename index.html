@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-design="studio">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -1275,6 +1275,9 @@ footer{border-top:1px solid rgba(var(--gold-rgb),.14);margin-top:56px;padding:22
 <link rel="stylesheet" href="chats/chat.css?v=12">
 <link rel="stylesheet" href="breaststroke-plan.css?v=20261125">
 <link rel="stylesheet" href="breaststroke-full-lesson.css?v=20261126">
+<link rel="stylesheet" href="vip-studio.css?v=11">
+<script src="vip-studio.js?v=11"></script>
+<script src="vip-review.js?v=11"></script>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><symbol id="markpath" viewBox="0 0 512 512"><g transform="translate(0,512) scale(0.1,-0.1)" fill="var(--gold)"><path d="M1743,3905c135-28,248-110,344-248l56-78l71,74c106,111,210,158,351,159 c152,0,354-67,282-95c-8-3-45-8-83-12c-96-9-143-22-185-51c-22-15-64-29-110-37c-72-12-73-13-80-45c-4-19-12-39-18-45s-11-15-11-19 s60-8,133-8c97,0,154-5,214-20c186-44,356-167,459-330c29-46,105-212,100-217s-142,54-188,81c-52,31-103,81-126,126 c-24,48-42,50-42,6c0-30-4-36-20-36c-50,0-130,75-130,122c0,10-4,18-8,18c-16,0-32-25-32-51c0-15-7-29-15-32c-8-4-52,5-97,18 c-46,14-89,25-96,25s10-33,37-73c89-130,121-232,121-384c0-67-7-126-20-179c-21-84-112-284-129-284c-13,0-59,147-67,215 c-6,45-3,59,16,89c30,49,22,62-20,31s-52-23-58,47c-3,45,0,58,22,88c14,19,32,47,41,63c14,25,14,27-2,27c-10,0-35-12-56-26 s-46-24-55-22s-37,37-61,78c-74,125-210,330-219,330c-12,0-104-144-150-235c-51-102-133-300-160-385c-48-153-62-276-62-550 c0-349,22-559,67-626c15-23,22-25,57-21c54,7,333,148,466,235c122,80,214,159,447,384c197,191,275,252,398,313 c132,66,221,86,390,87c149,2,196-8,297-59c78-38,182-144,223-225c54-108,50-113-42-73c-139,60-283,71-369,29c-53-26-100-92-125-174 c-29-98-24-263,10-333c68-139,242-260,496-346l90-31l-1425,1c-784,0-1445,4-1470,8l-45,7l50,11c28,6,79,17,115,24c36,6,69,15,73,19 s14,105,22,226c55,812,166,1180,484,1594c35,47,69,91,75,99c14,18-52,9-248-35c-82-18-153-31-158-28c-4,3-8,23-8,45 c0,56-23,51-60-13c-37-65-49-79-80-101c-39-27-50-22-50,23c0,22-4,40-9,40s-23-24-39-53c-35-62-94-117-207-193c-95-64-100-59-60,55 c50,141,113,249,195,332c127,128,232,165,449,155c75-3,154-8,176-11l40-6l-45,41c-25,22-80,66-124,98c-131,95-122,80-75,135 c22,26,35,47,27,47c-7,0-40-10-73-22c-65-23-113-20-150,8c-20,15-20,15,3,34c12,10,22,21,22,24s-35,6-77,6c-82,1-159,14-180,32 c-21,17,0,34,76,63C1461,3919,1611,3933,1743,3905z"/></g></symbol></defs></svg>
@@ -1618,6 +1621,7 @@ const KINESCOPE = {
 
 
 const T = {
+  review:{title:"Разбор техники"},
   chats:{title:"Чаты", lede:"Обсуждайте тренировки с пловцами и общайтесь с тренером.", chats:true},
   profile:{title:"Личный кабинет", chats:true},
   home:{title:"Плавательный остров VIP",
@@ -2044,7 +2048,7 @@ bt0:{title:"Баттерфляй с нуля",lede:"Шесть упражнен�
 };
 
 const PARENT = {
-  chats:"home", partners:"home",
+  review:"home", chats:"home", partners:"home",
   s1:"home",s1_1:"s1",bt0:"s1_1",sp0:"s1_1",br0:"s1_1",kr0:"s1_1",s1_2:"s1",s1_3:"s1",s1_4:"s1",
   e_bt:"s1_4",e_sp:"s1_4",e_br:"s1_4",e_kr:"s1_4",
   s2:"home",b_vy:"s2",b_sk:"s2",b_mo:"s2",b_vo:"s2",
@@ -4445,6 +4449,7 @@ const МЕНЮ = [
     ["game", "Игра", '<rect x="2" y="7" width="20" height="10" rx="4"/><path d="M7 12h3M8.5 10.5v3"/><circle cx="16" cy="12" r=".9"/>', "tile-igra.jpg"],
     ["s4", "Прямой эфир", '<circle cx="12" cy="12" r="3"/><path d="M6.5 6.5a8 8 0 000 11M17.5 6.5a8 8 0 010 11"/>', "tile-efir.jpg"],
     ["s7", "Сервис", '<rect x="3" y="5.6" width="18" height="12.8" rx="2.4"/><path d="M3 10.2h18"/><path d="M6.6 14.8h4.4"/>', "tile-eshe.jpg"],
+    ["review", "Разбор техники", "", "tile-review.jpg"],
 ];
 
 /* Кадр раздела. Поднимаемся по родителям до плитки меню и берём её
@@ -4670,7 +4675,7 @@ function catalogMaterial(hash){
   if(!match || !Object.prototype.hasOwnProperty.call(T, match[1])) return null;
   const [, route, anchor, kind, number, station] = match;
   const d = T[route];
-  if(d.chats || d.feed || d.more || d.levels || d.ref || d.game || d.best) return null;
+  if(route==="review" || d.chats || d.feed || d.more || d.levels || d.ref || d.game || d.best) return null;
   let title = d.title;
   let detail = PARENT[route] !== "home" ? T[PARENT[route]]?.title : "";
   if(anchor){
@@ -4766,7 +4771,7 @@ function render(){
   // Telegram передаёт параметры запуска в hash, рядом с адресами разделов.
   const hash = location.hash.slice(1);
   const shared = hash.includes("/") ? catalogMaterial(hash) : null;
-  const route = SwimPartners.routeParts(hash) ? "partners" : shared?.route ?? hash;
+  const route = /^review(?:\/|$)/.test(hash) ? "review" : SwimPartners.routeParts(hash) ? "partners" : shared?.route ?? hash;
   const id = Object.prototype.hasOwnProperty.call(T, route) ? route : "home";
   const d = T[id];
   const fromClientChat = clientChatHash === location.hash;
@@ -4792,7 +4797,9 @@ function render(){
   workoutExerciseSeq = 0;
   let h = "";
 
-  if(d.chats){
+  if(id==="review"){
+    document.body.dataset.page="review";
+  } else if(d.chats){
     h = '<div id="swim-chats"></div>';
   } else if(d.feed){
     h += homeHTML();
@@ -5179,7 +5186,11 @@ if(d.lesson){
   paintTab(tab);
   // панели нет — рисовать нечего, но цвет вкладки по-прежнему нужен
 
-  document.getElementById("app").innerHTML = h;
+  const root = document.getElementById("app");
+  root.innerHTML = h;
+  root.classList.toggle("review-mode",id==="review");
+  window.VipStudio?.(root,id);
+  window.VipReview?.(root,id,hash,clientCatalog);
   window.scrollTo({top:0,behavior:"instant"});
   const printIndex = new URLSearchParams(location.search).get("workout");
   if(shared?.anchor){
@@ -5927,7 +5938,7 @@ loadLevel();
 const startParam = window.Telegram?.WebApp?.initDataUnsafe?.start_param ??
   new URLSearchParams(location.search).get("tgWebAppStartParam");
 pendingChatRoom = /^chat_(club-training|level-[nsp]|(?:start|lesson|direct)-[a-f0-9-]{36})$/.exec(startParam || "")?.[1];
-if(pendingChatRoom || startParam === "profile" || startParam === "partners"){
+if(pendingChatRoom || startParam === "review" || startParam === "profile" || startParam === "partners"){
   history.replaceState(history.state, "", pendingChatRoom ? "#chats" : "#" + startParam);
 }
 render();

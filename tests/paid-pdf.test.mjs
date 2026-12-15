@@ -170,6 +170,7 @@ test('only the owning coach can confirm a web payment, and confirmation never ex
   const source = readFileSync(new URL('../chats/worker.mjs', import.meta.url), 'utf8')
     .replace("import { authenticate } from '../game/worker.mjs';",
       "const authenticate = async request => ({ id: Number(request.headers.get('x-test-user')) });")
+    .replace("from './review.mjs'", "from " + JSON.stringify(new URL('../chats/review.mjs', import.meta.url).href))
     .replace("from './paid-access.mjs'", "from " + JSON.stringify(new URL('../chats/paid-access.mjs', import.meta.url).href))
     .replace("from './tribute-web.mjs'", "from " + JSON.stringify(new URL('../chats/tribute-web.mjs', import.meta.url).href));
   const { default: fixture } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));

@@ -1,5 +1,6 @@
 import { authenticate } from '../game/worker.mjs';
-import { pdfEntitlement, tributeConfiguration } from './paid-access.mjs';
+import { createReviewService } from './review.mjs';
+import { pdfEntitlement, tributeConfiguration, createTributeChecker } from './paid-access.mjs';
 import { tributeWeb } from './tribute-web.mjs';
 
 const APP_ORIGIN = 'https://yarpah03.github.io';
@@ -1321,6 +1322,7 @@ async function webApi(request, env, ctx, url) {
       if (!desk) throw new ChatError(404, 'not_found');
       return webReply(await partnerDesk(db, player.account, now, request, desk[1]));
     }
+    if (path === '/v1/client/review') return webReply(await reviewService(env,player,request,ctx,now,true));
     if (path === '/v1/client/pdf-access' && request.method === 'GET') {
       const access = await pdfEntitlement(env, player, now);
       return webReply(access, access.reason === 'unavailable' ? 503 : 200);
@@ -1348,6 +1350,21 @@ async function webApi(request, env, ctx, url) {
   }
 }
 
+async function reviewAlert(env, recipient, sender, fresh) {
+  if (!canNotify(env)) return;
+  const db = env.CHAT_DB;
+  const ids = recipient ? [recipient] : [...new Set([
+    ...(env.CHAT_OWNER_IDS || '').split(',').map(Number),
+    ...(await db.prepare('SELECT telegram_id FROM chat_coaches').all()).results.map(c => c.telegram_id)
+  ])];
+  for (const id of ids) {
+    if (!(id > 0) || id === sender) continue;
+    const enabled = await db.prepare('SELECT 1 FROM chat_preferences WHERE telegram_id=? AND notify_personal=1').bind(id).first();
+    if (enabled) await sendAlert(env, id, fresh ? 'Новый разбор техники. Ответьте в течение 24 часов.' : 'Новое сообщение в разборе техники.', 'review', 'Открыть разборы');
+  }
+}
+const reviewService = createReviewService({check:createTributeChecker(), owner:ownerConfigured, input, ChatError, notify:reviewAlert});
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -1360,6 +1377,7 @@ export default {
     const catalog = PARTNER_ROUTE.exec(route);
     const methods = {
       '/health': ['GET'],
+      '/v1/chats/review': ['GET', 'POST'],
       '/v1/chats': ['GET'],
       '/v1/chats/profile': ['POST'],
       '/v1/chats/pdf-access': ['GET'],
@@ -1400,12 +1418,13 @@ export default {
           db.prepare('SELECT paid_until_ms FROM chat_pdf_access LIMIT 0'),
           db.prepare('SELECT telegram_id FROM chat_tribute_accounts LIMIT 0'),
         ]);
-        return reply({ ok: true, membershipConfigured: Boolean(env.VIP_CHANNEL_ID && env.VIP_BOT_TOKEN), notificationsConfigured: canNotify(env), webConfigured: true, partnersConfigured: true, emailConfigured: webMailReady(env), pdfPaymentConfigured: Boolean(tributeConfiguration(env)), tributeWebConfigured: Boolean(env.TRIBUTE_WEB_BRIDGE_SECRET && tributeConfiguration(env)) });
+        return reply({ ok: true, techniqueReview: 1, membershipConfigured: Boolean(env.VIP_CHANNEL_ID && env.VIP_BOT_TOKEN), notificationsConfigured: canNotify(env), webConfigured: true, partnersConfigured: true, emailConfigured: webMailReady(env), pdfPaymentConfigured: Boolean(tributeConfiguration(env)), tributeWebConfigured: Boolean(env.TRIBUTE_WEB_BRIDGE_SECRET && tributeConfiguration(env)) });
       }
       const now = Date.now();
       const player = await authenticate(request, now);
       if (!player) return reply({ error: 'telegram_auth_required' }, 401);
       if (!db) return reply({ error: 'unavailable' }, 503);
+      if (route === '/v1/chats/review') return reply(await reviewService(env,player,request,ctx,now));
       if (route === '/v1/chats') return reply(await overview(env, player, now, signedUser(request)));
       if (route === '/v1/chats/pdf-access') {
         const access = await pdfEntitlement(env, player, now);

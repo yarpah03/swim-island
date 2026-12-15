@@ -22,13 +22,16 @@ const vipChat = readFileSync(source('chat.js'),'utf8')
   .replace("web ? 'Введите имя тренера' : 'Имя или название группы'","'Имя или название чата'");
 writeFileSync(resolve(output,'vip/chat.js'),vipChat);
 const auth = 'const authenticate = (() => {\n' + game.slice(0, authEnd) + 'return authenticate;\n})();\n';
-const paidImport = "import { pdfEntitlement, tributeConfiguration } from './paid-access.mjs';";
+const reviewImport = "import { createReviewService } from './review.mjs';";
+assert(script.includes(reviewImport));
+const reviewSource = readFileSync(source('review.mjs'),'utf8').replace(/^export /gm,'');
+const paidImport = "import { pdfEntitlement, tributeConfiguration, createTributeChecker } from './paid-access.mjs';";
 assert(script.includes(paidImport));
 const paid = readFileSync(source('paid-access.mjs'), 'utf8').replace(/^export /gm, '');
 const tributeImport = "import { tributeWeb } from './tribute-web.mjs';";
 const tribute = readFileSync(source('tribute-web.mjs'),'utf8').replace("import { createTributeChecker } from './paid-access.mjs';", '').replace(/^export /gm,'');
 assert(script.includes(tributeImport));
-writeFileSync(resolve(output, '_worker.js'), auth + paid + tribute + script.slice(importLine.length).replace(paidImport, '').replace(tributeImport, ''));
+writeFileSync(resolve(output, '_worker.js'), auth + paid + tribute + reviewSource + script.slice(importLine.length).replace(reviewImport,"").replace(paidImport, '').replace(tributeImport, ''));
 writeFileSync(resolve(output, '_routes.json'), JSON.stringify({
   version: 1, include: ['/health', '/v1/internal/tribute-web', '/v1/chats', '/v1/chats/*', '/v1/client/*', '/v1/partner/*'], exclude: [],
 }));
