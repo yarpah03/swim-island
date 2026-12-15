@@ -130,8 +130,8 @@ const WorkoutPrint = (() => {
     }
     if (access?.allowed) { status.textContent = ''; return; }
     status.textContent = access?.reason === 'trial'
-      ? 'В пробном режиме PDF недоступен. Скачать тренировку можно с активной оплаченной подпиской.'
-      : 'Скачать PDF можно только с активной оплаченной подпиской.';
+      ? 'В пробном режиме скачать PDF нельзя. Скачивание откроется после оплаты VIP.'
+      : 'Для скачивания PDF нужна действующая оплаченная подписка VIP.';
     const actions = document.createElement('div');
     actions.className = 'workout-print-actions';
     const retry = document.createElement('button');
@@ -161,7 +161,7 @@ const WorkoutPrint = (() => {
       const button = container.querySelector('.workout-print-button');
       if (!labels.has(button)) labels.set(button, button.innerHTML);
       button.disabled = true;
-      container.querySelector('[data-print-status]').textContent = 'Проверяем оплаченную подписку…';
+      container.querySelector('[data-print-status]').textContent = 'Проверяем доступ к PDF…';
     }
     try {
       const access = await currentAccess(force);

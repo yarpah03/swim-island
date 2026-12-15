@@ -28,15 +28,15 @@ const BreaststrokeProgram = (() => {
         <svg class="club-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 16v5h14v-5"/></svg>
         <span>Скачать 8 тренировок · PDF</span>
       </button>
-      <p class="breaststroke-pdf-caption">Компактная версия для печати на А4. Скачивание доступно с активной оплаченной подпиской.</p>
-      <p class="workout-print-status" data-print-status role="status" aria-live="polite">Проверяем оплаченную подписку…</p>
+      <p class="breaststroke-pdf-caption">Все 8 тренировок в одном файле для печати на А4.</p>
+      <p class="workout-print-status" data-print-status role="status" aria-live="polite">Проверяем доступ к PDF…</p>
     </div>`;
   }
   function promo() {
     return `<section class="breaststroke-promo" aria-label="Программа обучения брассу">
       <span class="breaststroke-eyebrow">ПЛАН ДЛЯ БАССЕЙНА</span>
       <h2>8 последовательных тренировок</h2>
-      <p>Переходим от упражнений к занятиям: готовые задания, метраж, отдых и ориентиры техники.</p>
+      <p>В каждой тренировке указаны задания, дистанции, время отдыха и подсказки по технике.</p>
       <button type="button" class="ref-btn" onclick="go('${ROUTE}')">Открыть программу</button>
       ${pdfButton()}
     </section>`;

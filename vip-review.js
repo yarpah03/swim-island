@@ -1,26 +1,26 @@
 (() => {
   let cleanup;
   const esc = text => String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const when = ms => new Date(ms).toLocaleString('ru-RU',{timeZone:'Europe/Moscow',day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+  const when = ms => new Date(ms).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
   const errors = {
     telegram_auth_required:'Откройте приложение из VIP-канала в Telegram, чтобы мы могли проверить подписку.',
     web_auth_required:'Войдите в личный кабинет ещё раз.',
-    paid_only:'Разбор доступен с первой оплаты и пока действует оплаченная подписка VIP.',
-    trial:'В пробные 24 часа можно изучить материалы клуба. Отправить видео на разбор получится после первой оплаты VIP.',
-    vip_unavailable:'Не удалось проверить оплату VIP. Попробуйте чуть позже.',
-    quota:'В этом месяце вы уже отправили видео. Откройте «Мои разборы».',
-    storage:'Временно нет места для видео. Попробуйте позже или напишите в поддержку клуба.',
+    paid_only:'Разбор открывается после первой оплаты VIP и доступен, пока действует подписка.',
+    trial:'Во время пробного периода можно смотреть уроки и выбирать тренировки. Разбор техники откроется после первой оплаты VIP.',
+    vip_unavailable:'Не удалось проверить подписку VIP. Попробуйте чуть позже.',
+    quota:'Вы уже отправили видео в этом месяце. Чат с тренером находится в разделе «Мои разборы».',
+    storage:'Сейчас загрузить видео не получится. Попробуйте позже или напишите нам в разделе «Сервис».',
     invalid_video:'Выберите видео MP4, MOV или WebM размером до 20 МБ.',
-    incomplete:'Не все части видео загрузились. Повторите отправку.',
-    not_found:'Разбор не найден или недоступен этому аккаунту.',
-    video_expired:'Срок хранения видео истёк. Сообщения остаются в чате.'
+    incomplete:'Загрузка прервалась. Отправьте видео ещё раз.',
+    not_found:'Не удалось открыть разбор. Проверьте, что вы вошли в нужный аккаунт.',
+    video_expired:'Видео больше недоступно. Переписка с тренером сохранилась.'
   };
-  const errorText=e=>errors[e.message]||'Нет связи с сервисом разбора. Попробуйте ещё раз.';
+  const errorText=e=>errors[e.message]||'Не удалось загрузить данные. Попробуйте ещё раз.';
   const heading=(title,tag='Плавательный остров VIP')=>'<div class="page-head"><div><div class="eyebrow">'+tag+'</div><h1>'+esc(title)+'</h1></div></div>';
-  const status=t=>t.answered?'Ответ получен':(t.created+86400000<Date.now()?'Срок ответа прошёл':'Ответ до '+when(t.created+86400000)+' МСК');
+  const status=t=>t.answered?'Ответ получен':(t.created+86400000<Date.now()?'Ответ задерживается':'Ответ до '+when(t.created+86400000));
   const styles=['Кроль','Брасс','На спине','Баттерфляй'];
   const screen=(url)=>'<video controls playsinline preload="metadata" src="'+url+'"></video>';
-  const conditions='Одно видео одного стиля в календарный месяц по Москве. Тренер ответит в личном чате в течение 24 часов.';
+  const conditions='Раз в месяц можно отправить одно видео. Для каждого разбора выберите один стиль плавания. Тренер ответит в личном чате в течение 24 часов.';
   window.VipReview=(root,route,hash,web)=>{
     cleanup?.();
     if(route!=='review') return;
@@ -54,28 +54,28 @@
     function failure(e){
       if(!active())return;
       paint(heading('Разбор техники')+'<article class="panel first-review-guide"><p>'+errorText(e)+'</p><p class="muted">'+conditions+'</p>'+
-        (['trial','paid_only'].includes(e.message)?'<a class="btn" href="#s7">К услугам клуба</a>':'<button type="button" class="btn" id="retry-review">Повторить</button>')+'</article>');
+        (['trial','paid_only'].includes(e.message)?'<a class="btn" href="#s7">Перейти в «Сервис»</a>':'<button type="button" class="btn" id="retry-review">Повторить</button>')+'</article>');
       $('#retry-review')?.addEventListener('click',()=>window.VipReview(root,route,hash,web));
     }
-    function list({items,available,trainer}){
+    function list({items,available,trainer,month:dataMonth}){
       const current=items.find(t=>!t.answered);
-      const next=new Date(Date.now()+10800000); next.setUTCDate(1);next.setUTCMonth(next.getUTCMonth()+1);
-      const renewal=next.toLocaleDateString('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'});
-      paint(heading(trainer?'Очередь разборов':'Разбор техники',trainer?'Тренер · время по Москве':'Обратная связь тренера')+
+      const [year,month]=(dataMonth || new Date(Date.now()+10800000).toISOString().slice(0,7)).split('-').map(Number);
+      const renewal=when(Date.UTC(year,month,1,-3));
+      paint(heading(trainer?'Очередь разборов':'Разбор техники',trainer?'Кабинет тренера':'Обратная связь от тренера')+
         (trainer?'<p>Ждут ответа · '+items.filter(t=>!t.answered).length+'</p>':
         '<div class="review-overview-grid"><article class="panel review-quota-card"><div class="review-card-top"><span class="pill">Доступно</span><span class="review-quota-number">'+(available?'1':'0')+'<small> / 1</small></span></div><h2>'+(available?'Ваш разбор на этот месяц':'Видео уже отправлено')+'</h2><p class="muted">'+conditions+'</p>'+
-        (available?'<a class="btn review-full-btn" href="#review/new">Отправить видео</a>':'<p>Следующий разбор с '+renewal+' при активной подписке.</p>'+(current?'<a class="btn" href="#review/'+current.id+'">Открыть чат</a>':''))+
-        '</article><article class="panel first-review-guide"><span class="eyebrow">Как всё проходит</span><h2>От съёмки до ответа</h2><ol><li><b>Снимите несколько гребков</b><span>Лучше сбоку, чтобы пловца было видно целиком.</span></li><li><b>Выберите стиль</b><span>По желанию напишите, что хотите улучшить.</span></li><li><b>Откройте ответ</b><span>Здесь же можно будет задать тренеру уточняющий вопрос.</span></li></ol></article></div>')+
+        (available?'<a class="btn review-full-btn" href="#review/new">Отправить видео</a>':'<p>Следующее видео можно отправить с '+renewal+'.</p>'+(current?'<a class="btn" href="#review/'+current.id+'">Открыть чат</a>':''))+
+        '</article><article class="panel first-review-guide"><span class="eyebrow">Как всё проходит</span><h2>От съёмки до ответа</h2><ol><li><b>Снимите несколько гребков</b><span>Снимайте сбоку, чтобы пловца было видно целиком.</span></li><li><b>Выберите стиль</b><span>Укажите, каким стилем плывёте на видео. Можно добавить вопрос тренеру.</span></li><li><b>Получите ответ в чате</b><span>Если что-то останется непонятным, задайте вопрос в том же чате.</span></li></ol></article></div>')+
         '<div class="review-section-head"><h2>'+(trainer?'Заявки':'Мои разборы')+'</h2></div><div class="review-history">'+
-        (items.map(t=>'<a class="panel vip-ticket" href="#review/'+t.id+'"><strong>'+esc(t.style)+(trainer?' · '+esc(t.author):'')+'</strong><span>'+when(t.created)+' · '+status(t)+'</span></a>').join('')||'<p class="muted">'+(trainer?'Заявок пока нет.':'Здесь появятся ваше видео и переписка с тренером.')+'</p>')+'</div>');
+        (items.map(t=>'<a class="panel vip-ticket" href="#review/'+t.id+'"><strong>'+esc(t.style)+(trainer?' · '+esc(t.author):'')+'</strong><span>'+when(t.created)+' · '+status(t)+'</span></a>').join('')||'<p class="muted">'+(trainer?'Заявок пока нет.':'Здесь вы увидите свои заявки и ответы тренера.')+'</p>')+'</div>');
     }
     function form(){
-      paint(heading('Покажите свой стиль','Новый разбор')+
+      paint(heading('Видео для тренера','Новый разбор')+
         '<form class="review-form"><div class="panel review-form-panel"><div class="review-step-label"><span>1</span><h2>Выберите стиль</h2></div><div class="review-style-options">'+
         styles.map(s=>'<label class="review-style-option"><input type="radio" name="style" required value="'+s+'"><span>'+s+'</span></label>').join('')+
         '</div><div class="review-step-label"><span>2</span><h2>Добавьте видео</h2></div><label class="review-upload"><strong>Одно видео до 20 МБ</strong><span>MP4, MOV или WebM</span><span class="btn secondary">Выбрать файл</span><input type="file" name="video" accept="video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm"></label><div id="preview"></div>'+
-        '<div class="review-step-label"><span>3</span><h2>Что хотите улучшить?</h2></div><textarea class="review-textarea" name="question" maxlength="1000" rows="3" aria-label="Вопрос тренеру" placeholder="Например, почему после вдоха я теряю скорость? Необязательно"></textarea>'+
-        '<p class="muted">Видео увидите только вы и тренеры клуба. Доступ к нему сохранится на 7 дней, переписка останется. Загружайте только записи, которыми можете поделиться.</p><p role="status"></p><button class="btn review-full-btn">Отправить на разбор</button></div></form>');
+        '<div class="review-step-label"><span>3</span><h2>Вопрос тренеру (по желанию)</h2></div><textarea class="review-textarea" name="question" maxlength="1000" rows="3" aria-label="Вопрос тренеру" placeholder="Например, почему я теряю скорость после вдоха?"></textarea>'+
+        '<p class="muted">В течение 7 дней видео сможете посмотреть только вы и тренеры клуба. Переписка сохранится. Загружайте только те записи, которыми вы вправе делиться.</p><p role="status"></p><button class="btn review-full-btn">Отправить на разбор</button></div></form>');
       const f=$('form.review-form'), file=f.elements.video, button=f.querySelector('button'), msg=f.querySelector('[role=status]');
       let id;
       let mime,ready=false;
@@ -113,9 +113,9 @@
     function thread(data){
       const {ticket:t,trainer}=data;
       paint(heading(t.style,trainer?esc(t.author):'Личный разбор')+
-        '<div class="review-chat-layout"><aside class="review-chat-sidebar"><div class="panel review-chat-video"><div id="clip">'+(Date.now()<data.videoUntil?'<button type="button" class="btn secondary">Посмотреть видео</button><p class="muted">Доступно до '+when(data.videoUntil)+' МСК</p>':errors.video_expired)+'</div><p id="deadline">'+status(t)+'</p></div></aside>'+
-        '<div class="panel review-chat-panel"><div class="review-chat-panel-head"><strong>Чат разбора</strong></div><div class="vip-messages" role="log"></div>'+
-        '<form class="vip-compose"><textarea required maxlength="4000" class="review-textarea" rows="3" aria-label="Сообщение" placeholder="'+(trainer?'Напишите рекомендации пловцу':'Уточните вопрос тренеру')+'"></textarea><p role="status"></p><button class="btn">Отправить</button></form></div></div>');
+        '<div class="review-chat-layout"><aside class="review-chat-sidebar"><div class="panel review-chat-video"><div id="clip">'+(Date.now()<data.videoUntil?'<button type="button" class="btn secondary">Посмотреть видео</button><p class="muted">Видео доступно до '+when(data.videoUntil)+'</p>':errors.video_expired)+'</div><p id="deadline">'+status(t)+'</p></div></aside>'+
+        '<div class="panel review-chat-panel"><div class="review-chat-panel-head"><strong>Чат по разбору техники</strong></div><div class="vip-messages" role="log"></div>'+
+        '<form class="vip-compose"><textarea required maxlength="4000" class="review-textarea" rows="3" aria-label="Сообщение" placeholder="'+(trainer?'Напишите рекомендации пловцу':'Напишите тренеру')+'"></textarea><p role="status"></p><button class="btn">Отправить</button></form></div></div>');
       const box=$('.vip-messages'), f=$('.vip-compose'), input=f.querySelector('textarea'), msg=f.querySelector('[role=status]'), btn=f.querySelector('button');
       let last=-1, key=crypto.randomUUID();
       function update(fresh){
@@ -123,7 +123,7 @@
         last=fresh.messages.length;
         $('#deadline').textContent=status(fresh.ticket);
         box.innerHTML=[{coach:0,name:t.author,body:t.question||'Видео отправлено на разбор',sent:t.created},...fresh.messages].map(m=>
-          '<div class="vip-bubble'+(!!m.coach===trainer?' mine':'')+'"><strong>'+esc(m.name)+(m.coach?' · тренер':'')+'</strong><p>'+esc(m.body)+'</p><small>'+when(m.sent)+' МСК</small></div>').join('');
+          '<div class="vip-bubble'+(!!m.coach===trainer?' mine':'')+'"><strong>'+esc(m.name)+(m.coach?' · тренер':'')+'</strong><p>'+esc(m.body)+'</p><small>'+when(m.sent)+'</small></div>').join('');
         box.scrollTop=box.scrollHeight;
       }
       update(data);
