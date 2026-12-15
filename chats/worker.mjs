@@ -1,5 +1,5 @@
 import { authenticate } from '../game/worker.mjs';
-import { createReviewService } from './review.mjs';
+import { createReviewService, reviewEvents } from './review.mjs';
 import { pdfEntitlement, tributeConfiguration, createTributeChecker } from './paid-access.mjs';
 import { tributeWeb } from './tribute-web.mjs';
 
@@ -1368,6 +1368,7 @@ const reviewService = createReviewService({check:createTributeChecker(), owner:o
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
+    if(url.pathname === '/v1/internal/review-events')return reviewEvents(request,env);
     if(url.pathname === '/v1/internal/tribute-web') return tributeWeb.rpc(request,env);
     if (url.pathname.startsWith('/v1/client/') || url.pathname.startsWith('/v1/partner/')) return webApi(request, env, ctx, url);
     const origin = request.headers.get('Origin');
@@ -1418,7 +1419,7 @@ export default {
           db.prepare('SELECT paid_until_ms FROM chat_pdf_access LIMIT 0'),
           db.prepare('SELECT telegram_id FROM chat_tribute_accounts LIMIT 0'),
         ]);
-        return reply({ ok: true, techniqueReview: 1, membershipConfigured: Boolean(env.VIP_CHANNEL_ID && env.VIP_BOT_TOKEN), notificationsConfigured: canNotify(env), webConfigured: true, partnersConfigured: true, emailConfigured: webMailReady(env), pdfPaymentConfigured: Boolean(tributeConfiguration(env)), tributeWebConfigured: Boolean(env.TRIBUTE_WEB_BRIDGE_SECRET && tributeConfiguration(env)) });
+        return reply({ ok: true, techniqueReview: 1, reviewTools: 2, membershipConfigured: Boolean(env.VIP_CHANNEL_ID && env.VIP_BOT_TOKEN), notificationsConfigured: canNotify(env), webConfigured: true, partnersConfigured: true, emailConfigured: webMailReady(env), pdfPaymentConfigured: Boolean(tributeConfiguration(env)), tributeWebConfigured: Boolean(env.TRIBUTE_WEB_BRIDGE_SECRET && tributeConfiguration(env)) });
       }
       const now = Date.now();
       const player = await authenticate(request, now);

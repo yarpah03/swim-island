@@ -1039,3 +1039,18 @@ body[data-season="newyear"] #preview-toast {background:var(--surf);border-color:
 .review-mode .review-page [role=status]{color:#ffdc98;overflow-wrap:anywhere}
 .review-mode .review-page button:disabled{opacity:.65}
 .review-mode .review-page .eyebrow{overflow-wrap:anywhere}
+
+/* Private coach replies */
+.review-mode .vip-compose[hidden],.review-mode .review-tools input[hidden]{display:none!important}
+.review-mode #assignment{margin-top:12px}
+.review-mode #assignment p,.review-mode .review-owner{color:var(--mint,#a6ecd3);font-weight:650}
+.review-mode .review-tools{display:flex;flex-wrap:wrap;gap:8px}
+.review-mode .review-tools button{flex:1 1 152px}
+.review-mode :is(.review-tools,.vip-bubble,#attachment-preview,#assignment) .btn{font-size:15px;line-height:1.28;white-space:normal;padding:11px 14px;min-height:44px}
+.review-mode .vip-compose small{line-height:1.5;color:var(--txt-2)}
+.review-mode #review-status:not(:empty){padding:0 18px 16px}
+.review-mode #attachment-preview:not(:empty){display:grid;gap:10px;justify-items:start;padding-block:8px}
+.review-mode :is(#attachment-preview,.vip-bubble,#clip) :is(audio,video){display:block;width:100%;max-width:100%;min-width:0;max-height:46vh;border-radius:14px}
+.review-mode .vip-bubble:has(audio),.review-mode .vip-bubble:has(video){width:95%}
+.review-mode .vip-bubble .btn{margin-top:10px}
+.review-mode :is(.vip-bubble,.review-chat-panel,.vip-compose,.vip-messages,.review-tools,#attachment-preview){min-width:0}

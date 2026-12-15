@@ -58,3 +58,42 @@ test('paid only, atomic monthly quota, private clip, conversation and expiry',as
   assert.equal((await db.prepare('SELECT count(*) AS n FROM vip_review_media').first()).n,0);
   assert.equal((await api(1,'thread')).messages.length,2);
 });
+test('two coaches race, release, private voice and video, immutable media and expiry',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'review-reply-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const path=join(dir,'test.sqlite');writeFileSync(path,'');const db=openDatabase(path);
+  await db.prepare('CREATE TABLE chat_coaches(telegram_id INTEGER,name TEXT)').run();
+  await db.prepare("INSERT INTO chat_coaches VALUES(5,'A'),(6,'B')").run();
+  let time=Date.now();
+  const service=createReviewService({owner:()=>false,check:async()=>({allowed:true}),input:r=>r.json(),ChatError:class extends Error{constructor(status,m){super(m);this.status=status;}}});
+  const id=crypto.randomUUID();
+  const api=(uid,op,body,key='')=>service({CHAT_DB:db},{id:uid,name:'Student'},new Request('https://local/?op='+op+'&id='+id+'&part=0&key='+key,body?{method:'POST',body:JSON.stringify(body)}:{}),null,time);
+  const clip={part:0,payload:btoa('0000ftyp'+'.'.repeat(48)),mime:'video/mp4'};
+  await api(1,'upload',clip);await api(1,'submit',{style:'Брасс',bytes:56});
+  await assert.rejects(api(1,'claim',{}),/forbidden/);
+  const race=await Promise.allSettled([api(5,'claim',{}),api(6,'claim',{})]);
+  assert.equal(race.filter(r=>r.status==='fulfilled').length,1);
+  const a=race[0].status==='fulfilled'?5:6,b=11-a;
+  await assert.rejects(api(b,'message',{key:crypto.randomUUID(),text:'other'}),/taken/);
+  await assert.rejects(api(b,'release',{}),/taken/);
+  await api(a,'release',{});await api(b,'claim',{});
+  assert.equal((await api(b,'thread')).ticket.mine,1);
+  assert.equal((await api(1,'thread')).ticket.assigned,undefined);
+  await assert.rejects(api(a,'attach',clip),/take_first/);
+  await assert.rejects(api(1,'attach',clip),/forbidden/);
+  for(const sample of [clip,{...clip,mime:'audio/mp4'}]){
+    const key=crypto.randomUUID(),msg={key,bytes:56,text:''};
+    await assert.rejects(api(b,'message',msg),/incomplete/);
+    await api(b,'attach',{...sample,key});
+    await assert.rejects(api(1,'media',null,key),/video_expired/);
+    await api(b,'message',msg);await api(b,'message',msg);
+    assert.equal((await api(1,'media',null,key)).payload,clip.payload);
+    await assert.rejects(api(2,'media',null,key),/not_found/);
+    await assert.rejects(api(b,'attach',{...sample,key}),/storage/);
+    await assert.rejects(api(b,'release',{}),/taken/);
+  }
+  const r=await api(1,'thread');assert.equal(r.messages.length,2);
+  assert.equal(r.ticket.answered,time);time+=7*86400000;
+  await assert.rejects(api(b,'media',null,r.messages[0].media),/video_expired/);
+  assert.equal((await api(1,'thread')).messages[0].media,null);
+});

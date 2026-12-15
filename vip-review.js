@@ -3,6 +3,9 @@
   const esc = text => String(text??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const when = ms => new Date(ms).toLocaleString('ru-RU',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
   const errors = {
+    taken:'Заявку уже взял другой тренер или по ней уже ответили. Обновите список.',
+    take_first:'Сначала возьмите заявку в работу.',
+    invalid_reply:'Выберите аудио до 8 МБ (M4A, MP3, OGG, WAV, WebM) или видео до 20 МБ (MP4, MOV, WebM).',
     telegram_auth_required:'Откройте приложение из VIP-канала в Telegram, чтобы мы могли проверить подписку.',
     web_auth_required:'Войдите в личный кабинет ещё раз.',
     paid_only:'Разбор открывается после первой оплаты VIP и доступен, пока действует подписка.',
@@ -35,7 +38,7 @@
       if(!active())return;
       root.innerHTML='<nav class="review-original-breadcrumb"><a href="'+(sub?'#review':'#home')+'">‹ '+(sub?'К разборам':'На главную')+'</a></nav><section class="review-page">'+html+'</section>';
     };
-    async function api(op,id='',body,part){
+    async function api(op,id='',body,part,key){
       const headers={};
       const endpoint=web?'/v1/client/review':'https://swim-island-chats.pages.dev/v1/chats/review';
       if(!web){
@@ -45,6 +48,7 @@
       }
       if(body)headers['Content-Type']='application/json';
       const params=new URLSearchParams({op,id});
+      if(key)params.set('key',key);
       if(part!==undefined)params.set('part',part);
       const r=await fetch(endpoint+'?'+params,{headers,method:body?'POST':'GET',body:JSON.stringify(body),cache:'no-store',signal:ctrl.signal});
       const data=await r.json();
@@ -67,7 +71,7 @@
         (available?'<a class="btn review-full-btn" href="#review/new">Отправить видео</a>':'<p>Следующее видео можно отправить с '+renewal+'.</p>'+(current?'<a class="btn" href="#review/'+current.id+'">Открыть чат</a>':''))+
         '</article><article class="panel first-review-guide"><span class="eyebrow">Как всё проходит</span><h2>От съёмки до ответа</h2><ol><li><b>Снимите несколько гребков</b><span>Снимайте сбоку, чтобы пловца было видно целиком.</span></li><li><b>Выберите стиль</b><span>Укажите, каким стилем плывёте на видео. Можно добавить вопрос тренеру.</span></li><li><b>Получите ответ в чате</b><span>Если что-то останется непонятным, задайте вопрос в том же чате.</span></li></ol></article></div>')+
         '<div class="review-section-head"><h2>'+(trainer?'Заявки':'Мои разборы')+'</h2></div><div class="review-history">'+
-        (items.map(t=>'<a class="panel vip-ticket" href="#review/'+t.id+'"><strong>'+esc(t.style)+(trainer?' · '+esc(t.author):'')+'</strong><span>'+when(t.created)+' · '+status(t)+'</span></a>').join('')||'<p class="muted">'+(trainer?'Заявок пока нет.':'Здесь вы увидите свои заявки и ответы тренера.')+'</p>')+'</div>');
+        (items.map(t=>'<a class="panel vip-ticket" href="#review/'+t.id+'"><strong>'+esc(t.style)+(trainer?' · '+esc(t.author):'')+'</strong>'+(trainer?'<span class="review-owner">№ '+esc(t.id.slice(0,6).toUpperCase())+' · '+(t.assigned?(t.mine?'Ваша заявка':esc(t.assigned)):t.answered?'Завершено':'Свободна')+'</span>':'')+'<span>'+when(t.created)+' · '+(trainer&&t.answered?'Ответ отправлен':status(t))+'</span></a>').join('')||'<p class="muted">'+(trainer?'Заявок пока нет.':'Здесь вы увидите свои заявки и ответы тренера.')+'</p>')+'</div>');
     }
     function form(){
       paint(heading('Видео для тренера','Новый разбор')+
@@ -75,7 +79,7 @@
         styles.map(s=>'<label class="review-style-option"><input type="radio" name="style" required value="'+s+'"><span>'+s+'</span></label>').join('')+
         '</div><div class="review-step-label"><span>2</span><h2>Добавьте видео</h2></div><label class="review-upload"><strong>Одно видео до 20 МБ</strong><span>MP4, MOV или WebM</span><span class="btn secondary">Выбрать файл</span><input type="file" name="video" accept="video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm"></label><div id="preview"></div>'+
         '<div class="review-step-label"><span>3</span><h2>Вопрос тренеру (по желанию)</h2></div><textarea class="review-textarea" name="question" maxlength="1000" rows="3" aria-label="Вопрос тренеру" placeholder="Например, почему я теряю скорость после вдоха?"></textarea>'+
-        '<p class="muted">В течение 7 дней видео сможете посмотреть только вы и тренеры клуба. Переписка сохранится. Загружайте только те записи, которыми вы вправе делиться.</p><p role="status"></p><button class="btn review-full-btn">Отправить на разбор</button></div></form>');
+        '<p class="muted">В течение 7 дней видео сможете посмотреть только вы и тренеры клуба. Голосовые и видеоответы тоже доступны 7 дней. Текст переписки сохранится. Загружайте только те записи, которыми вы вправе делиться.</p><p role="status"></p><button class="btn review-full-btn">Отправить на разбор</button></div></form>');
       const f=$('form.review-form'), file=f.elements.video, button=f.querySelector('button'), msg=f.querySelector('[role=status]');
       let id;
       let mime,ready=false;
@@ -112,50 +116,154 @@
     }
     function thread(data){
       const {ticket:t,trainer}=data;
-      paint(heading(t.style,trainer?esc(t.author):'Личный разбор')+
-        '<div class="review-chat-layout"><aside class="review-chat-sidebar"><div class="panel review-chat-video"><div id="clip">'+(Date.now()<data.videoUntil?'<button type="button" class="btn secondary">Посмотреть видео</button><p class="muted">Видео доступно до '+when(data.videoUntil)+'</p>':errors.video_expired)+'</div><p id="deadline">'+status(t)+'</p></div></aside>'+
+      const urls=new Set();
+      let recorder,stream,stopTimer,pending,busy=false,key=crypto.randomUUID(),last=-1;
+      const stopMic=()=>{clearTimeout(stopTimer);stream?.getTracks().forEach(track=>track.stop());stream=null;};
+      ctrl.signal.addEventListener('abort',()=>{if(recorder?.state==='recording')recorder.stop();stopMic();urls.forEach(u=>URL.revokeObjectURL(u));},{once:true});
+      const blobUrl=file=>{const u=URL.createObjectURL(file);urls.add(u);return u;};
+      paint(heading(t.style,trainer?t.author:'Личный разбор')+
+        '<div class="review-chat-layout"><aside class="review-chat-sidebar"><div class="panel review-chat-video"><div id="clip">'+(Date.now()<data.videoUntil?'<button type="button" class="btn secondary">Посмотреть видео</button><p class="muted">Видео доступно до '+when(data.videoUntil)+'</p>':errors.video_expired)+'</div><p id="deadline">'+status(t)+'</p><div id="assignment"></div></div></aside>'+
         '<div class="panel review-chat-panel"><div class="review-chat-panel-head"><strong>Чат по разбору техники</strong></div><div class="vip-messages" role="log"></div>'+
-        '<form class="vip-compose"><textarea required maxlength="4000" class="review-textarea" rows="3" aria-label="Сообщение" placeholder="'+(trainer?'Напишите рекомендации пловцу':'Напишите тренеру')+'"></textarea><p role="status"></p><button class="btn">Отправить</button></form></div></div>');
-      const box=$('.vip-messages'), f=$('.vip-compose'), input=f.querySelector('textarea'), msg=f.querySelector('[role=status]'), btn=f.querySelector('button');
-      let last=-1, key=crypto.randomUUID();
+        '<form class="vip-compose"><textarea maxlength="4000" class="review-textarea" rows="3" aria-label="Сообщение" placeholder="'+(trainer?'Напишите рекомендации пловцу':'Напишите тренеру')+'"></textarea>'+
+        (trainer?'<div class="review-tools"><button type="button" class="btn secondary" id="record">Записать голосовое</button><button type="button" class="btn secondary" id="pick">Прикрепить файл</button><input id="attachment" type="file" hidden accept="audio/mp4,audio/webm,audio/ogg,audio/mpeg,audio/wav,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm,.m4a,.mp3,.ogg,.wav"></div><small>Видео до 20 МБ или аудио до 8 МБ. Запись с микрофона до 5 минут. Файл доступен 7 дней.</small><div id="attachment-preview"></div>':'')+
+        '<button class="btn" type="submit">Отправить</button></form><p id="review-status" role="status"></p></div></div>');
+      const box=$('.vip-messages'), f=$('.vip-compose'), input=f.querySelector('textarea'), msg=$('#review-status'), btn=f.querySelector('[type=submit]');
+      function controls(){
+        const recording=recorder?.state==='recording';
+        input.disabled=busy;btn.disabled=busy||recording;
+        if(trainer){
+          $('#pick').disabled=busy||recording;
+          $('#record').disabled=busy;
+          const remove=$('#remove-file');if(remove)remove.disabled=busy||recording;
+          const action=$('#assignment button');if(action)action.disabled=busy||recording;
+        }
+      }
+      function assign(fresh){
+        if(!trainer)return;
+        const a=$('#assignment'), row=fresh.ticket;
+        f.hidden=!!(row.assigned&&!row.mine)||(!row.assigned&&!row.answered);
+        if(f.hidden&&recorder?.state==='recording')recorder.stop();
+        a.innerHTML='<p>'+esc(row.assigned?(row.mine?(row.answered?'Вы ведёте этот разбор':'Вы взяли заявку в работу'):'Тренер · '+row.assigned):row.answered?'Разбор завершён':'Заявка свободна')+'</p>'+
+          (!row.answered&&(!row.assigned||fresh.canRelease)?'<button type="button" class="btn '+(row.assigned?'secondary':'')+'">'+(row.assigned?'Вернуть в очередь':'Взять в работу')+'</button>':'');
+        const action=a.querySelector('button');
+        if(action)action.onclick=async()=>{
+          busy=true;controls();msg.textContent='';
+          try{
+            await api(row.assigned?'release':'claim',sub,{});
+            if(row.assigned){clearAttachment();input.value='';}
+          }catch(e){msg.textContent=errorText(e);}
+          finally{await refresh();busy=false;controls();}
+        };
+        controls();
+      }
+      function playButton(play,container,item){
+        play.onclick=async()=>{
+          play.disabled=true;
+          try{
+            const chunks=[];
+            for(let i=0;i<item.parts;i++){
+              play.textContent='Загружаем · '+Math.floor(100*i/item.parts)+' %';
+              const {payload}=await api(item.media?'media':'part',sub,undefined,i,item.media);
+              chunks.push(Uint8Array.from(atob(payload),c=>c.charCodeAt(0)));
+            }
+            if(!active())return;
+            const player=document.createElement(item.mime.startsWith('audio/')?'audio':'video');
+            player.controls=true;player.playsInline=true;player.src=blobUrl(new Blob(chunks,{type:item.mime}));
+            player.onerror=()=>{container.textContent='Формат не поддерживается на этом устройстве.';};
+            container.replaceChildren(player);
+          }catch(e){msg.textContent=errorText(e);play.textContent='Повторить';play.disabled=false;}
+        };
+      }
       function update(fresh){
-        if(!active()||fresh.messages.length<=last)return;
+        if(!active())return;
+        if(fresh.messages.length<last)return;
+        $('#deadline').textContent=trainer&&fresh.ticket.answered?'Ответ отправлен':status(fresh.ticket);
+        assign(fresh);
+        if(fresh.messages.length===last)return;
+        const entries=[{coach:0,name:t.author,body:t.question||'Видео отправлено на разбор',sent:t.created},...fresh.messages];
+        for(const m of entries.slice(last+1)){
+          const bubble=document.createElement('div');
+          bubble.className='vip-bubble'+(!!m.coach===trainer?' mine':'');
+          bubble.innerHTML='<strong>'+esc(m.name)+(m.coach?' · тренер':'')+'</strong><p>'+esc(m.body||(!m.media?'Срок доступа к файлу истёк.':''))+'</p><small>'+when(m.sent)+'</small>';
+          if(m.media){
+            const holder=document.createElement('div'),play=document.createElement('button');
+            play.type='button';play.className='btn secondary';
+            play.textContent=m.mime.startsWith('audio/')?'Прослушать ответ':'Смотреть видеоответ';
+            holder.append(play);bubble.append(holder);playButton(play,holder,m);
+          }
+          box.append(bubble);
+        }
         last=fresh.messages.length;
-        $('#deadline').textContent=status(fresh.ticket);
-        box.innerHTML=[{coach:0,name:t.author,body:t.question||'Видео отправлено на разбор',sent:t.created},...fresh.messages].map(m=>
-          '<div class="vip-bubble'+(!!m.coach===trainer?' mine':'')+'"><strong>'+esc(m.name)+(m.coach?' · тренер':'')+'</strong><p>'+esc(m.body)+'</p><small>'+when(m.sent)+'</small></div>').join('');
         box.scrollTop=box.scrollHeight;
       }
+      let generation=0;
+      const refresh=async()=>{const n=++generation;try{const fresh=await api('thread',sub);if(n===generation)update(fresh);}catch(e){if(!active())return;if(errors[e.message]){cleanup();window.VipReview(root,route,hash,web);}else msg.textContent='Не удалось обновить чат.';}};
+      const preview=$('#attachment-preview'), file=$('#attachment');
+      function clearAttachment(){
+        if(pending){URL.revokeObjectURL(pending.url);urls.delete(pending.url);}
+        pending=null;key=crypto.randomUUID();
+        if(preview){preview.replaceChildren();file.value='';}
+      }
+      function attach(blob){
+        clearAttachment();
+        const ext=blob.name?.split('.').pop()?.toLowerCase();
+        const mime=({'audio/x-m4a':'audio/mp4','audio/x-wav':'audio/wav','audio/mp3':'audio/mpeg'})[blob.type]||blob.type.split(';')[0]||({mp4:'video/mp4',mov:'video/quicktime',webm:'video/webm',m4a:'audio/mp4',mp3:'audio/mpeg',ogg:'audio/ogg',wav:'audio/wav'})[ext];
+        const sound=mime?.startsWith('audio/');
+        if(!['audio/mp4','audio/ogg','audio/mpeg','audio/wav','audio/webm','video/quicktime','video/mp4','video/webm'].includes(mime)||blob.size<33||blob.size>(sound?8:20)*1048576){msg.textContent=errors.invalid_reply;return;}
+        pending={blob,mime,url:blobUrl(blob)};
+        preview.innerHTML=(sound?'<audio controls src="'+pending.url+'"></audio>':screen(pending.url))+'<button type="button" id="remove-file" class="btn secondary">Убрать файл</button>';
+        $('#remove-file').onclick=()=>{clearAttachment();msg.textContent='';};
+        msg.textContent='Проверьте запись и нажмите «Отправить».';
+      }
+      if(trainer){
+        $('#pick').onclick=()=>file.click();
+        file.onchange=()=>{if(file.files[0])attach(file.files[0]);};
+        const rec=$('#record');
+        rec.onclick=async()=>{
+          if(recorder?.state==='recording'){recorder.stop();return;}
+          busy=true;controls();
+          try{
+            if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder)throw Error();
+            stream=await navigator.mediaDevices.getUserMedia({audio:true});
+            if(!active()||f.hidden){stopMic();return;}
+            const type=['audio/mp4','audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/webm'].find(x=>MediaRecorder.isTypeSupported(x));
+            if(!type)throw Error();
+            const r=recorder=new MediaRecorder(stream,{mimeType:type,audioBitsPerSecond:96000}),chunks=[];
+            let failed=false;
+            r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+            r.onerror=()=>{failed=true;stopMic();msg.textContent='Не удалось записать звук. Прикрепите файл.';};
+            r.onstop=()=>{stopMic();if(!active())return;rec.textContent='Записать голосовое';if(!failed&&!f.hidden)attach(new Blob(chunks,{type:r.mimeType||type}));controls();};
+            r.start();rec.textContent='Остановить запись';msg.textContent='Идёт запись голоса…';
+            stopTimer=setTimeout(()=>{if(r.state==='recording')r.stop();},300000);
+          }catch{stopMic();msg.textContent='Микрофон недоступен. Разрешите запись или прикрепите готовое аудио.';}
+          finally{busy=false;if(active())controls();}
+        };
+      }
       update(data);
-      const refresh=async()=>{try{update(await api('thread',sub));}catch(e){if(errors[e.message]){cleanup();window.VipReview(root,route,hash,web);}else msg.textContent='Не удалось обновить чат.';}};
-      timer=setInterval(()=>{if(!document.hidden)refresh();},20000);
+      timer=setInterval(()=>{if(!document.hidden&&!busy)refresh();},20000);
       input.oninput=()=>{key=crypto.randomUUID();};
       f.onsubmit=async e=>{
-        e.preventDefault();if(!input.value.trim())return;
-        btn.disabled=input.disabled=true;
+        e.preventDefault();if(f.hidden||busy||recorder?.state==='recording'||(!input.value.trim()&&!pending))return;
+        busy=true;controls();const media=pending;
         try{
-          await api('message',sub,{text:input.value,key});
-          key=crypto.randomUUID();input.value='';msg.textContent='';
-          await refresh();
-        }catch(e){msg.textContent=errorText(e);}
-        finally{btn.disabled=input.disabled=false;}
-      };
-      const clip=$('#clip'), play=clip.querySelector('button');
-      if(play)play.onclick=async()=>{
-        play.disabled=true;
-        try{
-          const buffers=[];
-          for(let part=0;part<t.parts;part++){
-            play.textContent='Загружаем · '+Math.floor(100*part/t.parts)+' %';
-            const {payload}=await api('part',sub,undefined,part);
-            buffers.push(Uint8Array.from(atob(payload),c=>c.charCodeAt(0)));
+          if(media){
+            const step=384*1024;
+            for(let i=0;i<media.blob.size;i+=step){
+              msg.textContent='Загрузка · '+Math.floor(100*i/media.blob.size)+' %';
+              const bytes=new Uint8Array(await media.blob.slice(i,i+step).arrayBuffer());
+              let raw='';for(let j=0;j<bytes.length;j+=8192)raw+=String.fromCharCode(...bytes.subarray(j,j+8192));
+              await api('attach',sub,{key,mime:media.mime,part:i/step,payload:btoa(raw)});
+            }
           }
-          if(!active())return;
-          url=URL.createObjectURL(new Blob(buffers,{type:t.mime}));
-          clip.innerHTML=screen(url);
-        }catch(e){play.disabled=false;play.textContent=errorText(e);}
+          await api('message',sub,{text:input.value,key,bytes:media?.blob.size||0});
+          clearAttachment();input.value='';msg.textContent='';
+          await refresh();
+        }catch(e){msg.textContent=errorText(e);if(['taken','take_first'].includes(e.message))await refresh();}
+        finally{busy=false;if(active())controls();}
       };
+      const clip=$('#clip'),play=clip.querySelector('button');if(play)playButton(play,clip,t);
     }
+
     paint('<p role="status">Открываем разборы…</p>');
     (async()=>{
       if(sub && sub!=='new'){

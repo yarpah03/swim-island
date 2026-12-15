@@ -22,7 +22,7 @@ const vipChat = readFileSync(source('chat.js'),'utf8')
   .replace("web ? 'Введите имя тренера' : 'Имя или название группы'","'Имя или название чата'");
 writeFileSync(resolve(output,'vip/chat.js'),vipChat);
 const auth = 'const authenticate = (() => {\n' + game.slice(0, authEnd) + 'return authenticate;\n})();\n';
-const reviewImport = "import { createReviewService } from './review.mjs';";
+const reviewImport = "import { createReviewService, reviewEvents } from './review.mjs';";
 assert(script.includes(reviewImport));
 const reviewSource = readFileSync(source('review.mjs'),'utf8').replace(/^export /gm,'');
 const paidImport = "import { pdfEntitlement, tributeConfiguration, createTributeChecker } from './paid-access.mjs';";
@@ -33,7 +33,7 @@ const tribute = readFileSync(source('tribute-web.mjs'),'utf8').replace("import {
 assert(script.includes(tributeImport));
 writeFileSync(resolve(output, '_worker.js'), auth + paid + tribute + reviewSource + script.slice(importLine.length).replace(reviewImport,"").replace(paidImport, '').replace(tributeImport, ''));
 writeFileSync(resolve(output, '_routes.json'), JSON.stringify({
-  version: 1, include: ['/health', '/v1/internal/tribute-web', '/v1/chats', '/v1/chats/*', '/v1/client/*', '/v1/partner/*'], exclude: [],
+  version: 1, include: ['/health', '/v1/internal/review-events', '/v1/internal/tribute-web', '/v1/chats', '/v1/chats/*', '/v1/client/*', '/v1/partner/*'], exclude: [],
 }));
 writeFileSync(resolve(output, 'robots.txt'), 'User-agent: *\nDisallow: /\n');
 const securityHeaders = `  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src https://yarpah03.github.io/swim-island/; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'
