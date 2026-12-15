@@ -10,7 +10,11 @@ export function createReviewService({check, owner, input, ChatError, notify}) {
         db.prepare('CREATE TABLE IF NOT EXISTS vip_reviews (id TEXT PRIMARY KEY, member INTEGER NOT NULL, month TEXT NOT NULL, author TEXT NOT NULL, style TEXT NOT NULL, question TEXT NOT NULL, created INTEGER NOT NULL, answered INTEGER, parts INTEGER NOT NULL, mime TEXT NOT NULL, UNIQUE(member,month))'),
         db.prepare('CREATE TABLE IF NOT EXISTS vip_review_chat (id TEXT PRIMARY KEY, ticket TEXT NOT NULL REFERENCES vip_reviews(id), sender INTEGER NOT NULL, coach INTEGER NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, sent INTEGER NOT NULL)'),
         db.prepare('CREATE TABLE IF NOT EXISTS vip_review_media (member INTEGER NOT NULL, ticket TEXT NOT NULL, part INTEGER NOT NULL, payload TEXT NOT NULL, bytes INTEGER NOT NULL, mime TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(member,ticket,part))'),
+        db.prepare('CREATE TABLE IF NOT EXISTS vip_review_assign(ticket TEXT PRIMARY KEY REFERENCES vip_reviews(id), coach INTEGER NOT NULL, name TEXT NOT NULL, taken INTEGER NOT NULL)'),
+        db.prepare('CREATE TABLE IF NOT EXISTS vip_review_replies(ticket TEXT NOT NULL, msg TEXT NOT NULL, coach INTEGER NOT NULL, part INTEGER NOT NULL, payload TEXT NOT NULL, bytes INTEGER NOT NULL, mime TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(ticket,msg,part))'),
       ]).then(()=>db.batch([
+        db.prepare('CREATE INDEX IF NOT EXISTS vip_review_reply_expiry ON vip_review_replies(expires)'),
+        db.prepare('CREATE INDEX IF NOT EXISTS vip_reviews_due ON vip_reviews(answered,created)'),
         db.prepare('CREATE INDEX IF NOT EXISTS vip_review_chat_order ON vip_review_chat(ticket,sent)'),
         db.prepare('CREATE INDEX IF NOT EXISTS vip_review_expiry ON vip_review_media(expires)')
       ])).catch(e=>{initialized.delete(db);throw e;}));
@@ -35,17 +39,21 @@ export function createReviewService({check, owner, input, ChatError, notify}) {
     }
     const query=new URL(request.url).searchParams;
     const op=query.get('op')||'list', id=query.get('id');
-    if(!['list','thread','part','upload','submit','message'].includes(op)) fail('not_found',404);
-    if(request.method!==(['upload','submit','message'].includes(op)?'POST':'GET')) fail('method_not_allowed',405);
+    if(!['list','thread','part','upload','submit','message','claim','release','attach','media'].includes(op)) fail('not_found',404);
+    if(request.method!==(['upload','submit','message','claim','release','attach'].includes(op)?'POST':'GET')) fail('method_not_allowed',405);
     if(op!=='list' && !uuid.test(id)) fail('not_found',404);
     await schema(db);
     const sql=(q,...params)=>db.prepare(q).bind(...params);
     const month=new Date(now+10800000).toISOString().slice(0,7);
     const nickname=String(player.name|| (trainer?'Тренер':'Пловец')).slice(0,72);
     const fields='id,author,style,question,created,answered,parts,mime,month';
+    const assignment=trainer?',(SELECT name FROM vip_review_assign WHERE ticket=vip_reviews.id) AS assigned,(SELECT coach=? FROM vip_review_assign WHERE ticket=vip_reviews.id) AS mine':'';
+    const who=trainer?[uid]:[];
+    const isOwner=trainer&&owner(env,uid);
+    const coachName=trainer?(await sql('SELECT * FROM chat_coaches WHERE telegram_id=?',uid).first())?.name||nickname:nickname;
     if(op==='list'){
-      await db.prepare('DELETE FROM vip_review_media WHERE expires<=?').bind(now).run();
-      const {results}=await sql('SELECT '+fields+' FROM vip_reviews WHERE ?=1 OR member=? ORDER BY (answered IS NULL) DESC, CASE WHEN answered IS NULL THEN created ELSE -created END',+trainer,uid).all();
+      await db.batch(['vip_review_media','vip_review_replies'].map(t=>sql('DELETE FROM '+t+' WHERE expires<=?',now)));
+      const {results}=await sql('SELECT '+fields+assignment+' FROM vip_reviews WHERE ?=1 OR member=? ORDER BY (answered IS NULL) DESC, CASE WHEN answered IS NULL THEN created ELSE -created END',...who,+trainer,uid).all();
       return {trainer,month,items:results,available:!trainer && !results.some(t=>t.month===month)};
     }
     if(op==='upload'||op==='submit'){
@@ -90,9 +98,51 @@ export function createReviewService({check, owner, input, ChatError, notify}) {
       if(ctx) ctx.waitUntil(notify(env,null,uid,true).catch(()=>{}));
       return {id};
     }
-    const row=await sql('SELECT member,'+fields+' FROM vip_reviews WHERE id=? AND (member=? OR ?=1)',id,uid,+trainer).first();
+    const row=await sql('SELECT member,'+fields+assignment+' FROM vip_reviews WHERE id=? AND (member=? OR ?=1)',...who,id,uid,+trainer).first();
     if(!row) fail('not_found',404);
     const {member,...ticket}=row;
+    if(['claim','release','attach'].includes(op)&&!trainer)fail('forbidden',403);
+    if(op==='claim'){
+      await sql('INSERT OR IGNORE INTO vip_review_assign(ticket,coach,name,taken) SELECT id,?,?,? FROM vip_reviews WHERE id=? AND answered IS NULL',uid,coachName,now,id).run();
+      if(!(await sql('SELECT 1 FROM vip_review_assign WHERE ticket=? AND coach=?',id,uid).first()))fail('taken',409);
+      return {ok:true};
+    }
+    if(op==='release'){
+      const change=await sql('DELETE FROM vip_review_assign WHERE ticket=? AND (coach=? OR ?=1) AND EXISTS(SELECT 1 FROM vip_reviews WHERE id=? AND answered IS NULL)',id,uid,+isOwner,id).run();
+      if(!change.meta.changes)fail('taken',409);
+      return {ok:true};
+    }
+    if(op==='attach'){
+      if(!ticket.mine)fail('take_first',409);
+      const {key,mime,payload,part}=await input(request,530000);
+      const sound=['audio/mp4','audio/webm','audio/ogg','audio/mpeg','audio/wav'].includes(mime);
+      const max=sound?8*1024*1024:limit;
+      if(!uuid.test(key)||(!sound&&!['video/mp4','video/quicktime','video/webm'].includes(mime))||
+        !Number.isInteger(part)||part<0||part*size>=max||typeof payload!=='string'||!payload.length||payload.length>size*4/3||payload.length%4||/[^A-Za-z0-9+/=]/.test(payload))fail('invalid_reply');
+      let raw;
+      try{raw=atob(payload);}catch{fail('invalid_reply');}
+      if(!raw.length||part*size+raw.length>max)fail('invalid_reply');
+      if(!part){
+        const valid=mime.endsWith('/webm')?raw.startsWith('\x1a\x45\xdf\xa3'):mime==='audio/ogg'?raw.startsWith('OggS'):mime==='audio/mpeg'?raw.startsWith('ID3')||raw.charCodeAt(0)===255:mime==='audio/wav'?raw.startsWith('RIFF')&&raw.slice(8,12)==='WAVE':raw.slice(4,8)==='ftyp';
+        if(!valid)fail('invalid_reply');
+        await sql('DELETE FROM vip_review_replies WHERE expires<=? OR (ticket=? AND coach=? AND msg<>? AND NOT EXISTS(SELECT 1 FROM vip_review_chat WHERE id=msg))',now,id,uid,key).run();
+      }
+      const result=await sql(`INSERT OR REPLACE INTO vip_review_replies(ticket,msg,coach,part,payload,bytes,mime,expires)
+        SELECT ?,?,?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM vip_review_assign WHERE ticket=? AND coach=?)
+        AND NOT EXISTS(SELECT 1 FROM vip_review_chat WHERE id=?)
+        AND NOT EXISTS(SELECT 1 FROM vip_review_replies WHERE msg=? AND (ticket<>? OR coach<>? OR mime<>?))
+        AND (SELECT coalesce(sum(bytes),0) FROM vip_review_replies)+?<=?`,
+        id,key,uid,part,payload,raw.length,mime,now+3600000,id,uid,key,key,id,uid,mime,raw.length,200*1024*1024).run();
+      if(!result.meta.changes)fail('storage',503);
+      return {ok:true};
+    }
+    if(op==='media'){
+      const key=query.get('key'),part=Number(query.get('part'));
+      if(!uuid.test(key)||!Number.isInteger(part)||part<0||part>=Math.ceil(limit/size))fail('not_found',404);
+      const result=await sql('SELECT r.payload FROM vip_review_replies r JOIN vip_review_chat c ON c.id=r.msg AND c.ticket=r.ticket AND c.sender=r.coach AND c.coach=1 WHERE r.ticket=? AND r.msg=? AND r.part=? AND r.expires>?',id,key,part,now).first();
+      if(!result)fail('video_expired',410);
+      return result;
+    }
     if(op==='part'){
       const part=Number(query.get('part'));
       if(!Number.isInteger(part)||part<0||part>=row.parts) fail('not_found',404);
@@ -102,14 +152,52 @@ export function createReviewService({check, owner, input, ChatError, notify}) {
     }
     if(op==='message'){
       const data=await input(request,20000), body=clean(data.text,4000);
-      if(!body||!uuid.test(data.key)) fail('invalid_message');
-      const commands=[sql('INSERT OR IGNORE INTO vip_review_chat(id,ticket,sender,coach,name,body,sent) VALUES(?,?,?,?,?,?,?)',data.key,id,uid,+trainer,nickname,body,now)];
-      if(trainer) commands.push(sql('UPDATE vip_reviews SET answered=? WHERE id=? AND answered IS NULL AND EXISTS(SELECT 1 FROM vip_review_chat WHERE id=? AND sender=? AND ticket=?)',now,id,data.key,uid,id));
-      const [sent]=await db.batch(commands);
-      if(sent.meta.changes && ctx) ctx.waitUntil(notify(env,trainer?member:null,uid,false).catch(()=>{}));
+      const bytes=data.bytes||0;
+      if(!uuid.test(data.key)||(!body&&!bytes)||!Number.isSafeInteger(bytes)||bytes<0||bytes>limit||(bytes&&(!trainer||bytes<33)))fail('invalid_message');
+      const key=data.key;
+      if(await sql('SELECT 1 FROM vip_review_chat WHERE id=? AND sender=? AND ticket=?',key,uid,id).first())return {ok:true};
+      if(trainer&&ticket.assigned&&!ticket.mine)fail('taken',409);
+      if(bytes&&!ticket.mine)fail('take_first',409);
+      const cmds=[];
+      // A legacy text reply claims the ticket in the same transaction. An explicit claim is required for media.
+      if(trainer&&!ticket.assigned)cmds.push(sql('INSERT OR IGNORE INTO vip_review_assign(ticket,coach,name,taken) VALUES(?,?,?,?)',id,uid,coachName,now));
+      const total=Math.ceil(bytes/size);
+      const insertAt=cmds.length;
+      cmds.push(sql(`INSERT OR IGNORE INTO vip_review_chat(id,ticket,sender,coach,name,body,sent)
+        SELECT ?,?,?,?,?,?,? WHERE (?=0 OR EXISTS(SELECT 1 FROM vip_review_assign WHERE ticket=? AND coach=?))
+        AND ((?=0 AND NOT EXISTS(SELECT 1 FROM vip_review_replies WHERE msg=?)) OR
+        (? > 0 AND EXISTS(SELECT 1 FROM vip_review_replies WHERE ticket=? AND msg=? AND coach=? AND expires>? GROUP BY msg
+        HAVING count(*)=? AND min(part)=0 AND max(part)=? AND sum(bytes)=? AND min(mime)=max(mime) AND sum(CASE WHEN part<>? AND bytes<>? THEN 1 ELSE 0 END)=0)))`,
+        key,id,uid,+trainer,coachName,body,now,+trainer,id,uid,bytes,key,bytes,id,key,uid,now,total,total-1,bytes,total-1,size));
+      if(trainer){
+        const saved='EXISTS(SELECT 1 FROM vip_review_chat WHERE id=? AND sender=? AND ticket=? AND coach=1)';
+        cmds.push(sql('UPDATE vip_reviews SET answered=? WHERE id=? AND answered IS NULL AND '+saved,now,id,key,uid,id));
+        if(bytes)cmds.push(sql('UPDATE vip_review_replies SET expires=? WHERE msg=? AND ticket=? AND coach=? AND '+saved,now+7*day,key,id,uid,key,uid,id));
+      }
+      const result=await db.batch(cmds);
+      if(!result[insertAt].meta.changes){
+        if(await sql('SELECT 1 FROM vip_review_chat WHERE id=? AND sender=? AND ticket=?',key,uid,id).first())return {ok:true};
+        fail(bytes?'incomplete':'taken',409);
+      }
+      if(ctx)ctx.waitUntil(notify(env,trainer?member:null,uid,false).catch(()=>{}));
       return {ok:true};
     }
-    const {results}=await sql('SELECT name,coach,body,sent FROM vip_review_chat WHERE ticket=? ORDER BY sent,rowid',id).all();
-    return {trainer,ticket,messages:results,videoUntil:row.created+7*day};
+    const {results}=await sql(`SELECT c.name,c.coach,c.body,c.sent,r.msg AS media,min(r.mime) AS mime,count(r.part) AS parts
+      FROM vip_review_chat c LEFT JOIN vip_review_replies r ON r.msg=c.id AND r.ticket=c.ticket AND r.coach=c.sender AND c.coach=1 AND r.expires>?
+      WHERE c.ticket=? GROUP BY c.id ORDER BY c.sent,c.rowid`,now,id).all();
+    return {trainer,canRelease:!!(trainer&&!ticket.answered&&(ticket.mine||isOwner)),ticket,messages:results,videoUntil:row.created+7*day};
   };
+}
+// Only the stats bot may read a minimal, short-lived view of outstanding tickets.
+export async function reviewEvents(request,env,now=Date.now()){
+  const json=(data,status=200)=>Response.json(data,{status,headers:{'Cache-Control':'no-store'}});
+  if(request.method!=='POST'||!env.TRIBUTE_WEB_BRIDGE_SECRET)return json({error:'unauthorized'},401);
+  const stamp=request.headers.get('X-Review-Time'), sig=request.headers.get('X-Review-Signature')||'';
+  if(!/^\d{13}$/.test(stamp)||Math.abs(now-Number(stamp))>90000||!/^[a-f0-9]{64}$/.test(sig))return json({error:'unauthorized'},401);
+  const enc=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw',enc.encode(env.TRIBUTE_WEB_BRIDGE_SECRET),{name:'HMAC',hash:'SHA-256'},false,['verify']);
+  if(!await crypto.subtle.verify('HMAC',key,Uint8Array.from(sig.match(/../g),b=>parseInt(b,16)),enc.encode('vip-review-events/v1:'+stamp)))return json({error:'unauthorized'},401);
+  const db=env.CHAT_DB;
+  const {results}=await db.prepare('SELECT id,style,created FROM vip_reviews WHERE answered IS NULL AND created BETWEEN ? AND ? ORDER BY created').bind(now-48*3600000,now).all();
+  return json({events:results.map(({id,style,created})=>({id,style,created,kind:now-created>=18*3600000?'remind':'new'}))});
 }
