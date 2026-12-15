@@ -127,6 +127,65 @@
         '<form class="vip-compose"><textarea maxlength="4000" class="review-textarea" rows="3" aria-label="Сообщение" placeholder="'+(trainer?'Напишите рекомендации пловцу':'Напишите тренеру')+'"></textarea>'+
         (trainer?'<div class="review-tools"><button type="button" class="btn secondary" id="record">Записать голосовое</button><button type="button" class="btn secondary" id="pick">Прикрепить файл</button><input id="attachment" type="file" hidden accept="audio/mp4,audio/webm,audio/ogg,audio/mpeg,audio/wav,video/mp4,video/quicktime,video/webm,.mov,.mp4,.webm,.m4a,.mp3,.ogg,.wav"></div><small>Видео до 20 МБ или аудио до 8 МБ. Запись с микрофона до 5 минут. Файл доступен 7 дней.</small><div id="attachment-preview"></div>':'')+
         '<button class="btn" type="submit">Отправить</button></form><p id="review-status" role="status"></p></div></div>');
+      if(!trainer && typeof data.notice==='boolean'){
+        const panel=document.createElement('section');
+        panel.className='panel review-chat-video';
+        panel.style.marginBlock='12px';
+        const note=document.createElement('p'), toggle=document.createElement(web?'a':'button');
+        const feedback=document.createElement('p'),help=document.createElement('a');
+        feedback.setAttribute('role','status');
+        help.href='https://t.me/SwimIslandVIPBot?start=notify';
+        help.target='_blank';help.rel='noopener noreferrer';help.textContent='Открыть VIP-бота';help.hidden=true;
+        toggle.className='btn secondary';
+        toggle.style.whiteSpace='normal';
+        panel.append(note,toggle,feedback,help);
+        let enabled=data.notice;
+        const sync=()=>{
+          note.textContent=enabled?'Уведомления об ответах по этому разбору включены.':t.answered?'Получать новые ответы тренера в Telegram?':'Видео отправлено. Сообщить в Telegram, когда тренер ответит?';
+          toggle.textContent=web?'Настроить в Telegram':enabled?'Отключить для этого разбора':'Уведомить меня в Telegram';
+        };
+        sync();
+        if(web){
+          toggle.href='https://t.me/SwimIslandVIPBot?startapp=review_'+t.id;
+          toggle.target='_blank';toggle.rel='noopener noreferrer';
+        }else{
+          toggle.type='button';
+          toggle.onclick=async()=>{
+            const next=!enabled;
+            toggle.disabled=true;feedback.textContent='';help.hidden=true;
+            try{
+              const tg=window.Telegram?.WebApp;
+              if(next&&!tg?.initDataUnsafe?.user?.allows_write_to_pm){
+                if(!tg?.requestWriteAccess||tg.isVersionAtLeast?.('6.9')===false){
+                  feedback.textContent='Откройте VIP-бота, нажмите «Старт» и снова откройте разбор в Telegram.';
+                  help.hidden=false;return;
+                }
+                const granted=await new Promise((resolve,reject)=>{
+                  const timeout=setTimeout(()=>reject(Error('permission')),45000);
+                  tg.requestWriteAccess(ok=>{clearTimeout(timeout);resolve(ok===true)});
+                });
+                if(!granted){
+                  feedback.textContent='Уведомления выключены. Ответ можно посмотреть в этом чате.';
+                  help.hidden=false;return;
+                }
+              }
+              if(!active())return;
+              const saved=await api('notice',t.id,{enabled:next});
+              enabled=saved.enabled;sync();
+            }catch{
+              feedback.textContent='Не удалось изменить настройку. Попробуйте ещё раз. Ответ останется в чате.';
+            }finally{toggle.disabled=false}
+          };
+        }
+        if(t.answered) $('.review-chat-layout').after(panel);
+        else $('.review-chat-layout').before(panel);
+      }
+      if(!trainer&&t.answered)requestAnimationFrame(()=>{
+        if(!active())return;
+        const top=$('.review-chat-panel').getBoundingClientRect().top;
+        const header=document.querySelector('body>header')?.offsetHeight||0;
+        if(top>innerHeight*.32)window.scrollBy({top:Math.max(0,top-header-12),behavior:'instant'});
+      });
       const box=$('.vip-messages'), f=$('.vip-compose'), input=f.querySelector('textarea'), msg=$('#review-status'), btn=f.querySelector('[type=submit]');
       function controls(){
         const recording=recorder?.state==='recording';
