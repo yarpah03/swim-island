@@ -1,5 +1,5 @@
 // The same service is bundled into Pages and the web portal.
-export function createReviewService({check, owner, input, ChatError, notify}) {
+export function createReviewService({check, owner, input, ChatError, notify, canNotify=()=>false}) {
   const initialized = new WeakMap();
   const day = 86400000, size = 384 * 1024, limit = 20 * 1024 * 1024;
   const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
@@ -10,6 +10,7 @@ export function createReviewService({check, owner, input, ChatError, notify}) {
         db.prepare('CREATE TABLE IF NOT EXISTS vip_reviews (id TEXT PRIMARY KEY, member INTEGER NOT NULL, month TEXT NOT NULL, author TEXT NOT NULL, style TEXT NOT NULL, question TEXT NOT NULL, created INTEGER NOT NULL, answered INTEGER, parts INTEGER NOT NULL, mime TEXT NOT NULL, UNIQUE(member,month))'),
         db.prepare('CREATE TABLE IF NOT EXISTS vip_review_chat (id TEXT PRIMARY KEY, ticket TEXT NOT NULL REFERENCES vip_reviews(id), sender INTEGER NOT NULL, coach INTEGER NOT NULL, name TEXT NOT NULL, body TEXT NOT NULL, sent INTEGER NOT NULL)'),
         db.prepare('CREATE TABLE IF NOT EXISTS vip_review_media (member INTEGER NOT NULL, ticket TEXT NOT NULL, part INTEGER NOT NULL, payload TEXT NOT NULL, bytes INTEGER NOT NULL, mime TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(member,ticket,part))'),
+        db.prepare('CREATE TABLE IF NOT EXISTS vip_review_notice(ticket TEXT PRIMARY KEY REFERENCES vip_reviews(id), enabled INTEGER NOT NULL CHECK(enabled IN (0,1)))'),
         db.prepare('CREATE TABLE IF NOT EXISTS vip_review_assign(ticket TEXT PRIMARY KEY REFERENCES vip_reviews(id), coach INTEGER NOT NULL, name TEXT NOT NULL, taken INTEGER NOT NULL)'),
         db.prepare('CREATE TABLE IF NOT EXISTS vip_review_replies(ticket TEXT NOT NULL, msg TEXT NOT NULL, coach INTEGER NOT NULL, part INTEGER NOT NULL, payload TEXT NOT NULL, bytes INTEGER NOT NULL, mime TEXT NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY(ticket,msg,part))'),
       ]).then(()=>db.batch([
@@ -39,8 +40,8 @@ export function createReviewService({check, owner, input, ChatError, notify}) {
     }
     const query=new URL(request.url).searchParams;
     const op=query.get('op')||'list', id=query.get('id');
-    if(!['list','thread','part','upload','submit','message','claim','release','attach','media'].includes(op)) fail('not_found',404);
-    if(request.method!==(['upload','submit','message','claim','release','attach'].includes(op)?'POST':'GET')) fail('method_not_allowed',405);
+    if(!['list','thread','part','upload','submit','message','claim','release','attach','media','notice'].includes(op)) fail('not_found',404);
+    if(request.method!==(['upload','submit','message','claim','release','attach','notice'].includes(op)?'POST':'GET')) fail('method_not_allowed',405);
     if(op!=='list' && !uuid.test(id)) fail('not_found',404);
     await schema(db);
     const sql=(q,...params)=>db.prepare(q).bind(...params);
@@ -101,6 +102,14 @@ export function createReviewService({check, owner, input, ChatError, notify}) {
     const row=await sql('SELECT member,'+fields+assignment+' FROM vip_reviews WHERE id=? AND (member=? OR ?=1)',...who,id,uid,+trainer).first();
     if(!row) fail('not_found',404);
     const {member,...ticket}=row;
+    if(op==='notice'){
+      if(web||trainer||uid!==member||uid<=0)fail('forbidden',403);
+      const {enabled}=await input(request,128);
+      if(typeof enabled!=='boolean')fail('invalid_input');
+      if(enabled&&!canNotify(env))fail('notifications_unavailable',503);
+      await sql('INSERT INTO vip_review_notice(ticket,enabled) VALUES(?,?) ON CONFLICT(ticket) DO UPDATE SET enabled=excluded.enabled',id,+enabled).run();
+      return {enabled};
+    }
     if(['claim','release','attach'].includes(op)&&!trainer)fail('forbidden',403);
     if(op==='claim'){
       await sql('INSERT OR IGNORE INTO vip_review_assign(ticket,coach,name,taken) SELECT id,?,?,? FROM vip_reviews WHERE id=? AND answered IS NULL',uid,coachName,now,id).run();
@@ -179,13 +188,21 @@ export function createReviewService({check, owner, input, ChatError, notify}) {
         if(await sql('SELECT 1 FROM vip_review_chat WHERE id=? AND sender=? AND ticket=?',key,uid,id).first())return {ok:true};
         fail(bytes?'incomplete':'taken',409);
       }
-      if(ctx)ctx.waitUntil(notify(env,trainer?member:null,uid,false).catch(()=>{}));
+      if(ctx){
+        const detail=trainer?{id,key,style:ticket.style,coach:coachName,first:!!result[insertAt+1].meta.changes,hasText:!!body,hasFile:!!bytes}:null;
+        ctx.waitUntil(notify(env,trainer?member:null,uid,false,detail).catch(()=>{}));
+      }
       return {ok:true};
     }
     const {results}=await sql(`SELECT c.name,c.coach,c.body,c.sent,r.msg AS media,min(r.mime) AS mime,count(r.part) AS parts
       FROM vip_review_chat c LEFT JOIN vip_review_replies r ON r.msg=c.id AND r.ticket=c.ticket AND r.coach=c.sender AND c.coach=1 AND r.expires>?
       WHERE c.ticket=? GROUP BY c.id ORDER BY c.sent,c.rowid`,now,id).all();
-    return {trainer,canRelease:!!(trainer&&!ticket.answered&&(ticket.mine||isOwner)),ticket,messages:results,videoUntil:row.created+7*day};
+    let notice;
+    if(!trainer&&uid>0&&canNotify(env)){
+      const opt=await sql('SELECT COALESCE((SELECT enabled FROM vip_review_notice WHERE ticket=?),(SELECT notify_personal FROM chat_preferences WHERE telegram_id=?),0) AS enabled',id,uid).first();
+      notice=!!opt?.enabled;
+    }
+    return {trainer,notice,canRelease:!!(trainer&&!ticket.answered&&(ticket.mine||isOwner)),ticket,messages:results,videoUntil:row.created+7*day};
   };
 }
 // Only the stats bot may read a minimal, short-lived view of outstanding tickets.

@@ -567,10 +567,13 @@ async function saveNotifications(env, player, request) {
   } else {
     if (typeof personal !== 'boolean' || typeof groups !== 'boolean') throw new ChatError(400, 'invalid_input');
     if ((personal || groups) && !canNotify(env)) throw new ChatError(503, 'notifications_unavailable');
-    await db.prepare(`
+    const prefs=db.prepare(`
       INSERT INTO chat_preferences (telegram_id, notify_personal, notify_groups) VALUES (?, ?, ?)
       ON CONFLICT (telegram_id) DO UPDATE SET notify_personal = excluded.notify_personal, notify_groups = excluded.notify_groups
-    `).bind(player.id, Number(personal), Number(groups)).run();
+    `).bind(player.id, Number(personal), Number(groups));
+    if(!personal && await db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='vip_review_notice'").first()){
+      await db.batch([prefs,db.prepare('DELETE FROM vip_review_notice WHERE enabled=1 AND ticket IN (SELECT id FROM vip_reviews WHERE member=?)').bind(player.id)]);
+    }else await prefs.run();
   }
   return { ok: true };
 }
@@ -1350,7 +1353,7 @@ async function webApi(request, env, ctx, url) {
   }
 }
 
-async function reviewAlert(env, recipient, sender, fresh) {
+async function reviewAlert(env, recipient, sender, fresh, detail) {
   if (!canNotify(env)) return;
   const db = env.CHAT_DB;
   const ids = recipient ? [recipient] : [...new Set([
@@ -1359,11 +1362,27 @@ async function reviewAlert(env, recipient, sender, fresh) {
   ])];
   for (const id of ids) {
     if (!(id > 0) || id === sender) continue;
+    if(detail){
+      if(recipient!==id)continue;
+      const pref=await db.prepare(`SELECT COALESCE((SELECT enabled FROM vip_review_notice WHERE ticket=r.id),
+        (SELECT notify_personal FROM chat_preferences WHERE telegram_id=r.member),0) AS enabled,
+        (SELECT mime FROM vip_review_replies WHERE ticket=r.id AND msg=? AND part=0 LIMIT 1) AS mime
+        FROM vip_reviews r WHERE r.id=? AND r.member=?`).bind(detail.key,detail.id,id).first();
+      if(!pref?.enabled)continue;
+      const coach=detail.coach.replace(/[\r\n\t]+/g,' ').trim().slice(0,72);
+      const media=detail.hasFile && pref.mime;
+      const lines=[detail.first?'🏊 Ваш разбор техники готов!':'💬 Тренер дополнил разбор','',detail.style+' · '+coach];
+      if(detail.hasText)lines.push('📝 '+(detail.first?'Рекомендации тренера':'Новое сообщение'));
+      if(media)lines.push(media.startsWith('audio/')?'🎙 Голосовое сообщение':'🎥 Видеоответ');
+      if(detail.first)lines.push('','Если остались вопросы, задайте их тренеру в чате.');
+      await sendAlert(env,id,lines.join('\n'),'review_'+detail.id,'Открыть мой разбор');
+      continue;
+    }
     const enabled = await db.prepare('SELECT 1 FROM chat_preferences WHERE telegram_id=? AND notify_personal=1').bind(id).first();
     if (enabled) await sendAlert(env, id, fresh ? 'Новый разбор техники. Ответьте в течение 24 часов.' : 'Новое сообщение в разборе техники.', 'review', 'Открыть разборы');
   }
 }
-const reviewService = createReviewService({check:createTributeChecker(), owner:ownerConfigured, input, ChatError, notify:reviewAlert});
+const reviewService = createReviewService({check:createTributeChecker(), owner:ownerConfigured, input, ChatError, notify:reviewAlert, canNotify});
 
 export default {
   async fetch(request, env, ctx) {
@@ -1419,7 +1438,7 @@ export default {
           db.prepare('SELECT paid_until_ms FROM chat_pdf_access LIMIT 0'),
           db.prepare('SELECT telegram_id FROM chat_tribute_accounts LIMIT 0'),
         ]);
-        return reply({ ok: true, techniqueReview: 1, reviewTools: 2, membershipConfigured: Boolean(env.VIP_CHANNEL_ID && env.VIP_BOT_TOKEN), notificationsConfigured: canNotify(env), webConfigured: true, partnersConfigured: true, emailConfigured: webMailReady(env), pdfPaymentConfigured: Boolean(tributeConfiguration(env)), tributeWebConfigured: Boolean(env.TRIBUTE_WEB_BRIDGE_SECRET && tributeConfiguration(env)) });
+        return reply({ ok: true, techniqueReview: 1, reviewTools: 3, membershipConfigured: Boolean(env.VIP_CHANNEL_ID && env.VIP_BOT_TOKEN), notificationsConfigured: canNotify(env), webConfigured: true, partnersConfigured: true, emailConfigured: webMailReady(env), pdfPaymentConfigured: Boolean(tributeConfiguration(env)), tributeWebConfigured: Boolean(env.TRIBUTE_WEB_BRIDGE_SECRET && tributeConfiguration(env)) });
       }
       const now = Date.now();
       const player = await authenticate(request, now);
