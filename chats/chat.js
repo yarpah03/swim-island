@@ -11,7 +11,7 @@ const SwimChats = (() => {
     telegram_auth_required: 'Закройте приложение и снова откройте его из VIP-канала.',
     room_forbidden: 'Доступ к этому чату закрыт.',
     profile_required: 'Сначала заполните профиль.',
-    vip_unavailable: 'Проверка VIP-доступа временно недоступна.',
+    vip_unavailable: 'Сейчас не удаётся проверить подписку VIP. Попробуйте позже.',
     invalid_name: 'Введите имя от 2 до 40 символов. Для названия группы допустимо до 60 символов.',
     invalid_level: 'Выберите уровень подготовки.',
     invalid_message: 'Введите сообщение до 8 000 символов.',
@@ -21,12 +21,12 @@ const SwimChats = (() => {
     unknown_coach: 'Этот тренер не найден в списке клуба.',
     invalid_email: 'Укажите почту клиента.',
     web_client_exists: 'Клиент с этой почтой уже есть. Выберите его в списке.',
-    web_code_wait: 'Подождите перед выпуском нового кода.',
+    web_code_wait: 'Подождите немного и запросите код ещё раз.',
     web_access_ended: 'Срок ведения закончился.',
-    web_auth_required: 'Для открытия переписки войдите ещё раз.',
-    invalid_pdf_access: 'Укажите срок оплаченного доступа к PDF в пределах действующего ведения.',
+    web_auth_required: 'Войдите ещё раз, чтобы открыть переписку.',
+    invalid_pdf_access: 'Срок доступа к PDF не может превышать срок онлайн-ведения.',
     invalid_assignment: 'Проверьте коды участников и дату окончания ведения.',
-    invalid_invite_link: 'Не удалось подготовить ссылку для регистрации. Выпустите новую ссылку для этого приглашения.',
+    invalid_invite_link: 'Не удалось подготовить ссылку для регистрации. Создайте новую ссылку.',
     slow_down: 'Подождите секунду и повторите отправку.',
     manager_required: 'Управление чатами доступно владельцу клуба.',
     coach_required: 'Поиск по коду доступен тренерам клуба.',
@@ -953,7 +953,7 @@ const SwimChats = (() => {
           invitation.append(element('summary', '', trainers ? 'Новая ссылка для тренера' : 'Новая ссылка для клиента'), form);
           const label = field(form, 'Название ссылки', textInput('Например, Алексей', 60));
           label.autocomplete = 'off';
-          const expiry = trainers ? null : field(form, 'Последний день ведения по Москве', dateInput(0));
+          const expiry = trainers ? null : field(form, 'Дата окончания ведения', dateInput(0));
           const paid = trainers ? null : element('input');
           if (paid) {
             paid.type = 'checkbox';
@@ -1026,10 +1026,10 @@ const SwimChats = (() => {
               const room = overview.rooms.find(room => room.id === client.id);
               if (room) main.append(button('Открыть чат', () => conversation(room, reload, 'К ученикам')));
             }
-            const rotate = button(client.entered ? 'Восстановить доступ по новой ссылке' : 'Выпустить новую ссылку', () => {
+            const rotate = button(client.entered ? 'Восстановить доступ по новой ссылке' : 'Создать новую ссылку', () => {
               const question = client.entered
                 ? 'Новая ссылка сбросит пароль и завершит текущие сеансы. Продолжить?'
-                : 'После выпуска новой ссылки прежняя перестанет действовать. Продолжить?';
+                : 'Если создать новую ссылку, старая перестанет действовать. Продолжить?';
               if (window.confirm(question)) return change('replace', rotate);
             });
             actions.append(rotate);
@@ -1072,14 +1072,14 @@ const SwimChats = (() => {
               pdf.append(element('h3', '', 'Файлы PDF'), element('p', '',
                 client.pdfPaidUntil > Date.now()
                   ? 'Оплата подтверждена до ' + date.format(client.pdfPaidUntil - 1) + '.'
-                  : 'PDF закрыт: оплаченный период не подтверждён.'));
+                  : 'Чтобы открыть доступ к PDF, подтвердите оплату.'));
               const paid = element('input');
               paid.type = 'checkbox';
               paid.checked = client.pdfPaidUntil > Date.now();
               const confirmation = element('label', 'chat-pdf-confirm');
               confirmation.append(paid, document.createTextNode('Оплата подтверждена'));
               pdf.append(confirmation);
-              const paidDate = field(pdf, 'Последний оплаченный день по Москве', dateInput(client.pdfPaidUntil || client.expires));
+              const paidDate = field(pdf, 'Последний день оплаченного доступа к PDF', dateInput(client.pdfPaidUntil || client.expires));
               paidDate.max = new Date(client.expires - 1 + 3 * 3600000).toISOString().slice(0, 10);
               paidDate.disabled = !paid.checked;
               paid.addEventListener('change', () => { paidDate.disabled = !paid.checked; });
@@ -1215,7 +1215,7 @@ const SwimChats = (() => {
             await conversation(room, reload);
             return;
           }
-          v.statusText('Эта беседа сейчас недоступна.');
+          v.statusText('Сейчас этот чат недоступен.');
         }
         if (!web) {
           v.actions.append(iconButton('person', 'Профиль', () => account(true, data)));
@@ -1286,7 +1286,7 @@ const SwimChats = (() => {
         if (!web && data.vip !== 'active') {
           inbox.append(element('p', 'chat-inbox-note', data.vip === 'inactive'
             ? 'Группы пловцов доступны участникам VIP-канала.'
-            : 'Проверка доступа к VIP-группам временно недоступна.'));
+            : 'Не удалось проверить доступ к группам VIP. Попробуйте позже.'));
         }
       } catch (error) {
         if (v.signal.aborted) return;
@@ -1778,7 +1778,7 @@ const SwimChats = (() => {
         const end = element('input');
         end.type = 'date';
         end.required = true;
-        field(assigning, 'Последний день ведения (по Москве)', end);
+        field(assigning, 'Дата окончания ведения', end);
         v.formSubmit(assigning, 'Назначить', async () => {
           const expires = Date.parse(end.value + 'T00:00:00+03:00') + 86400000;
           const coach = select.value === 'code' ? coachCode.value.trim() : select.value;
