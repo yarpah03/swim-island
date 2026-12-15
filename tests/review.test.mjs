@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {openDatabase} from '../deploy/timeweb/database.mjs';
+import {createReviewService} from '../chats/review.mjs';
+import worker from '../chats/worker.mjs';
+test('review requires signed Telegram identity',async()=>{
+  const result=await worker.fetch(new Request('https://swim-island-chats.pages.dev/v1/chats/review'),{});
+  assert.equal(result.status,401);
+});
+test('paid only, atomic monthly quota, private clip, conversation and expiry',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'review-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const dbPath=join(dir,'test.sqlite');writeFileSync(dbPath,'');
+  const db=openDatabase(dbPath);
+  await db.prepare('CREATE TABLE chat_coaches(telegram_id INTEGER)').run();
+  await db.prepare('INSERT INTO chat_coaches VALUES(5)').run();
+  let time=Date.parse('2026-12-31T20:59:59Z');
+  const service=createReviewService({
+    owner:()=>false,check:async(e,id)=>({allowed:id===1||id===2,reason:id===3?'trial':'unpaid'}),
+    input:r=>r.json(),ChatError:class extends Error{constructor(status,m){super(m);this.status=status;}}
+  });
+  const a=crypto.randomUUID();
+  const api=(uid,op,body,id=a)=>service({CHAT_DB:db},{id:uid,name:'Тест'},new Request('https://local/?op='+op+'&id='+id+'&part=0',body?{method:'POST',body:JSON.stringify(body)}:{}),null,time);
+  await assert.rejects(api(3,'list'),/trial/);
+  await assert.rejects(api(4,'list'),/paid_only/);
+  const clip={part:0,payload:btoa('0000ftyp'+'.'.repeat(48)),mime:'video/mp4'};
+  const data={bytes:56,question:'Вопрос',style:'Кроль'};
+  await assert.rejects(api(1,'submit',data),/incomplete/);
+  await assert.rejects(api(1,'upload',{...clip,payload:btoa('xxxx')}),/invalid_video/);
+  assert.equal((await api(1,'list')).available,true);
+  await api(1,'upload',clip);
+  await assert.rejects(api(1,'submit',{...data,style:'Кроль и брасс'}),/style/);
+  await api(1,'submit',data);
+  await api(1,'submit',data);
+  assert.equal((await api(1,'list')).available,false);
+  await assert.rejects(api(1,'upload',clip,crypto.randomUUID()),/quota/);
+  await assert.rejects(api(2,'part'),/not_found/);
+  await assert.rejects(api(2,'thread'),/not_found/);
+  await assert.rejects(api(2,'message',{key:crypto.randomUUID(),text:'test'}),/not_found/);
+  assert.equal((await api(2,'list')).items.length,0);
+  assert.equal((await api(5,'list')).items.length,1);
+  assert.equal((await api(5,'part')).payload,clip.payload);
+  await api(1,'message',{key:crypto.randomUUID(),text:'Дополнение'});
+  assert.equal((await api(1,'thread')).ticket.answered,null);
+  time+=1000;
+  const msg={key:crypto.randomUUID(),text:'Ответ'};
+  await api(5,'message',msg);await api(5,'message',msg);
+  const thread=await api(1,'thread');
+  assert.equal(thread.messages.length,2);
+  assert.equal(thread.ticket.answered,time);
+  assert.equal((await api(1,'list')).available,true);
+  time+=7*86400000;
+  await assert.rejects(api(5,'part'),/video_expired/);
+  await api(1,'list');
+  assert.equal((await db.prepare('SELECT count(*) AS n FROM vip_review_media').first()).n,0);
+  assert.equal((await api(1,'thread')).messages.length,2);
+});
